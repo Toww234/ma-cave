@@ -777,6 +777,15 @@ async function start() {
   route();
 }
 
+function showFatal(e) {
+  const msg = /permission denied/i.test(e?.message || '')
+    ? 'La base de données refuse l’accès : il manque des droits. Dans Supabase › SQL Editor, relancez le script schema.sql (dernière version), puis rechargez la page.'
+    : 'Erreur : ' + (e?.message || e);
+  app.innerHTML = `<div class="center-page"><p class="brand">Ma Cave</p><div class="notice error">${esc(msg)}</div>
+    <button class="btn" onclick="location.reload()">Réessayer</button>
+    <button class="link-btn" data-action="logout" style="color:var(--muted)">Se déconnecter</button></div>`;
+}
+
 async function boot() {
   try {
     S.store = await createStore();
@@ -791,12 +800,16 @@ async function boot() {
       const changed = (u?.id || null) !== (S.user?.id || null);
       S.user = u;
       if (!changed) return;
-      S.cave = u ? await S.store.getCave() : null;
-      if (S.cave) await start(); else route();
+      try {
+        S.cave = u ? await S.store.getCave() : null;
+        if (S.cave) await start(); else route();
+      } catch (e) { showFatal(e); }
     });
   }
-  if (user) S.cave = await S.store.getCave();
-  if (S.cave) await start(); else route();
+  try {
+    if (user) S.cave = await S.store.getCave();
+    if (S.cave) await start(); else route();
+  } catch (e) { showFatal(e); }
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
