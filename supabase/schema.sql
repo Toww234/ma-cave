@@ -137,6 +137,12 @@ revoke all on function public.join_cave(text) from public, anon;
 grant execute on function public.create_cave(text) to authenticated;
 grant execute on function public.join_cave(text) to authenticated;
 
+-- Droits d'accès des comptes connectés (les nouveaux projets Supabase ne les donnent plus automatiquement).
+-- La sécurité ligne par ligne (RLS) ci-dessus limite toujours chacun à SA cave.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.caves, public.cave_members, public.storages, public.bottles, public.history to authenticated;
+grant execute on function public.is_member(uuid) to authenticated;
+
 -- Synchronisation en direct entre les deux téléphones
 do $$
 begin
