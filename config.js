@@ -6,6 +6,6 @@
 // Supabase : Project Settings › API (voir GUIDE.md, étape 2).
 
 export const CONFIG = {
-  SUPABASE_URL: '',       // ex. 'https://abcdefghijkl.supabase.co'
-  SUPABASE_ANON_KEY: '',  // la clé « anon public » (ou « publishable »)
+  SUPABASE_URL: 'https://fnvacjekddiznnqduvzz.supabase.co',       // ex. 'https://abcdefghijkl.supabase.co'
+  SUPABASE_ANON_KEY: 'sb_publishable_byDmFGuFky9sYVe1Bj-V0A_p6dhAu-J',  // la clé « anon public » (ou « publishable »)
 };
