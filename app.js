@@ -1,0 +1,806 @@
+// Ma Cave — application principale
+import { createStore } from './store.js';
+import {
+  COLORS, TYPES, TEMPLATES, esc, renderPlan, slotLabel, slotsSummary, occupancy, isMulti, describeStorage, capacity,
+} from './storages.js';
+
+const YEAR = new Date().getFullYear();
+const app = document.getElementById('app');
+const modalRoot = document.getElementById('modal');
+
+const S = {
+  store: null, user: null, cave: null,
+  storages: [], bottles: [], history: [],
+  q: '', color: null, soon: false, tab: 'all', slotFilter: null,
+  form: null, sform: null, drink: null, loginMode: 'in',
+};
+
+/* ------------------------------------------------------------------ */
+/* Icônes                                                               */
+/* ------------------------------------------------------------------ */
+const I = {
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
+  search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6B6267" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+  camera: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="#6B4000" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  fork: '<svg viewBox="0 0 24 24" fill="none" stroke="#7A1E33" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8a2 2 0 004 0V3M9 11v10M17 3c-2 0-3 3-3 6s1 4 3 4v8"/></svg>',
+  temp: '<svg viewBox="0 0 24 24" fill="none" stroke="#24476B" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 14.8V5a2 2 0 10-4 0v9.8a4 4 0 104 0z"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#B8E0C2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
+};
+
+/* ------------------------------------------------------------------ */
+/* Utilitaires                                                          */
+/* ------------------------------------------------------------------ */
+const storageById = (id) => S.storages.find((s) => s.id === id);
+const bottleById = (id) => S.bottles.find((b) => b.id === id);
+const total = (list) => list.reduce((n, b) => n + (b.quantity || 0), 0);
+const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+
+function toast(msg, ms = 2600) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+
+function drinkStatus(b) {
+  if (b.drink_until && b.drink_until < YEAR) return { key: 'past', label: 'À boire vite' };
+  if (b.drink_until && b.drink_until <= YEAR + 1) return { key: 'soon', label: 'À boire bientôt' };
+  if (b.drink_from && b.drink_from > YEAR) return { key: 'wait', label: `Attendre ${b.drink_from}` };
+  return null;
+}
+
+function locationText(b) {
+  const st = storageById(b.storage_id);
+  if (!st) return 'Non rangée';
+  const sum = slotsSummary(st, b.slots);
+  const unplaced = (b.quantity || 0) - (b.slots?.length || 0);
+  return st.name + (sum ? ' · ' + sum : '') + (unplaced > 0 && sum ? ` (+${unplaced} non placée${unplaced > 1 ? 's' : ''})` : '');
+}
+
+function matchesQuery(b, q) {
+  if (!q) return true;
+  const hay = [b.name, b.producer, b.appellation, b.region, b.country, b.grapes, b.vintage, b.notes, ...(b.pairings || [])]
+    .join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+function sortBottles(list) {
+  return [...list].sort((a, b) => {
+    const da = a.drink_until || 9999, db = b.drink_until || 9999;
+    return da - db || String(a.name).localeCompare(String(b.name), 'fr');
+  });
+}
+
+function colorDot(color, lg) { return `<span class="dot${lg ? ' lg' : ''} c-${esc(color || 'rouge')}" aria-hidden="true"></span>`; }
+
+function windowBar(from, until) {
+  if (!from && !until) return '';
+  const f = from || until - 3, u = until || from + 5;
+  const min = Math.min(f, YEAR) - 1, max = Math.max(u, YEAR) + 1, span = max - min;
+  const pct = (y) => ((y - min) / span) * 100;
+  return `<div class="window" aria-hidden="true"><span class="span" style="left:${pct(f)}%;width:${pct(u) - pct(f)}%"></span><span class="now" style="left:${pct(YEAR + 0.5)}%"></span></div>
+  <div class="window-labels"><span>${min}</span><span>aujourd’hui = trait noir</span><span>${max}</span></div>`;
+}
+
+function windowText(from, until) {
+  if (from && until) return `Idéal entre ${from} et ${until}`;
+  if (until) return `Idéal jusqu’en ${until}`;
+  if (from) return `À partir de ${from}`;
+  return '';
+}
+
+async function loadData() {
+  const [storages, bottles] = await Promise.all([S.store.listStorages(), S.store.listBottles()]);
+  S.storages = storages; S.bottles = bottles;
+}
+
+/* ------------------------------------------------------------------ */
+/* Routeur                                                              */
+/* ------------------------------------------------------------------ */
+async function route() {
+  modalRoot.innerHTML = '';
+  const h = location.hash || '#/';
+  if (S.store.mode === 'supabase' && !S.user) return renderLogin();
+  if (!S.cave) return renderSetup();
+  const [, page, id] = h.split('/');
+  window.scrollTo(0, 0);
+  switch (page) {
+    case 'b': return renderBottle(id);
+    case 'add': S.form = newForm(); return renderForm();
+    case 'edit': { const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); return renderForm(); }
+    case 'settings': return renderSettings();
+    case 'storage': return renderStorageEditor(id);
+    case 'history': S.history = await S.store.listHistory(); return renderHistory();
+    default: return renderHome();
+  }
+}
+
+function demoBanner() {
+  return S.store.mode === 'demo' ? '<div class="demo-banner">Mode démo : données gardées sur ce téléphone uniquement</div>' : '';
+}
+
+/* ------------------------------------------------------------------ */
+/* Connexion / création de la cave                                      */
+/* ------------------------------------------------------------------ */
+function renderLogin(msg = '', isError = false) {
+  const signup = S.loginMode === 'up';
+  app.innerHTML = `<div class="center-page">
+    <p class="brand">Ma Cave</p>
+    <p class="muted">${signup ? 'Créez votre compte. Chacun de vous deux crée le sien, puis vous rejoignez la même cave.' : 'Connectez-vous pour retrouver votre cave.'}</p>
+    ${msg ? `<div class="notice ${isError ? 'error' : 'info'}">${esc(msg)}</div>` : ''}
+    <form id="loginForm" class="list-plain" style="gap:12px">
+      <div class="field"><label for="email">E-mail</label><input class="input" id="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="pw">Mot de passe</label><input class="input" id="pw" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="6" required></div>
+      <button class="btn primary block" type="submit">${signup ? 'Créer mon compte' : 'Se connecter'}</button>
+    </form>
+    <button class="link-btn" data-action="toggle-login">${signup ? 'J’ai déjà un compte' : 'Créer un compte'}</button>
+    ${signup ? '' : '<button class="link-btn" data-action="forgot" style="color:var(--muted)">Mot de passe oublié</button>'}
+  </div>`;
+  document.getElementById('loginForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('email').value.trim();
+    const pw = document.getElementById('pw').value;
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    try {
+      if (signup) {
+        const r = await S.store.signUp(email, pw);
+        if (r.needsConfirm) { S.loginMode = 'in'; return renderLogin('Compte créé. Ouvrez le lien de confirmation reçu par e-mail, puis connectez-vous.'); }
+      } else {
+        await S.store.signIn(email, pw);
+      }
+      // onAuth prend le relais
+    } catch (err) { renderLogin(err.message, true); }
+  };
+}
+
+function renderSetup(msg = '') {
+  const shared = S.store.mode === 'supabase';
+  app.innerHTML = `<div class="center-page">
+    <p class="brand">Bienvenue</p>
+    <p class="muted">Créez votre cave, ou rejoignez celle de votre partenaire avec son code d’invitation.</p>
+    ${msg ? `<div class="notice error">${esc(msg)}</div>` : ''}
+    <form id="createForm" class="card">
+      <h2>Créer notre cave</h2>
+      <div class="field"><label for="caveName">Nom de la cave</label><input class="input" id="caveName" value="Notre cave" required></div>
+      <p class="muted small" style="margin:0">4 rangements de départ seront créés (meuble à cubes, cave à vin, casier bois, portant) : vous pourrez les ajuster.</p>
+      <button class="btn primary" type="submit">Créer</button>
+    </form>
+    ${shared ? `<form id="joinForm" class="card">
+      <h2>Rejoindre une cave</h2>
+      <div class="field"><label for="code">Code d’invitation</label><input class="input" id="code" autocapitalize="characters" placeholder="ex. 7F3A9C" required></div>
+      <button class="btn" type="submit">Rejoindre</button>
+    </form>
+    <button class="link-btn" data-action="logout" style="color:var(--muted)">Se déconnecter</button>` : ''}
+  </div>`;
+  document.getElementById('createForm').onsubmit = async (e) => {
+    e.preventDefault(); e.target.querySelector('button').disabled = true;
+    try { S.cave = await S.store.createCave(document.getElementById('caveName').value.trim() || 'Notre cave'); await start(); }
+    catch (err) { renderSetup(err.message); }
+  };
+  const jf = document.getElementById('joinForm');
+  if (jf) jf.onsubmit = async (e) => {
+    e.preventDefault(); e.target.querySelector('button').disabled = true;
+    try { S.cave = await S.store.joinCave(document.getElementById('code').value.trim()); await start(); }
+    catch (err) { renderSetup(err.message); }
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Accueil                                                              */
+/* ------------------------------------------------------------------ */
+function filteredBottles({ ignoreTab = false } = {}) {
+  return S.bottles.filter((b) => {
+    if (!matchesQuery(b, S.q)) return false;
+    if (S.color && b.color !== S.color) return false;
+    if (S.soon) { const st = drinkStatus(b); if (!st || st.key === 'wait') return false; }
+    if (!ignoreTab) {
+      if (S.tab === 'none' && storageById(b.storage_id)) return false;
+      if (S.tab !== 'all' && S.tab !== 'none' && b.storage_id !== S.tab) return false;
+      if (S.slotFilter && !(b.slots || []).includes(S.slotFilter)) return false;
+    }
+    return true;
+  });
+}
+
+function renderHome() {
+  if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
+  const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
+  const chips = Object.entries(COLORS).map(([k, label]) =>
+    `<button class="chip" data-action="color" data-v="${k}" aria-pressed="${S.color === k}">${colorDot(k)}${label}</button>`).join('')
+    + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`;
+  const tabs = [{ id: 'all', label: 'Toutes', n: total(S.bottles) },
+    ...S.storages.map((s) => ({ id: s.id, label: s.name, n: total(S.bottles.filter((b) => b.storage_id === s.id)) })),
+    ...(unplaced.length ? [{ id: 'none', label: 'Non rangées', n: total(unplaced) }] : [])]
+    .map((t) => `<button class="tab" data-action="tab" data-v="${esc(t.id)}" aria-pressed="${S.tab === t.id}">${esc(t.label)}<small>${t.n}</small></button>`).join('');
+
+  app.innerHTML = `${demoBanner()}
+  <header class="home-head">
+    <div class="home-title">
+      <div><p class="sub">${total(S.bottles)} bouteille${total(S.bottles) > 1 ? 's' : ''} · ${S.storages.length} rangement${S.storages.length > 1 ? 's' : ''}</p><h1>${esc(S.cave.name)}</h1></div>
+      <a class="icon-btn" href="#/settings" aria-label="Réglages, rangements et historique">${I.gear}</a>
+    </div>
+    <label class="search">${I.search}<span class="sr-only">Rechercher une bouteille</span>
+      <input id="search" type="search" value="${esc(S.q)}" placeholder="Nom, domaine, appellation, millésime…" autocomplete="off"></label>
+    <div class="scroll-x" role="group" aria-label="Filtres">${chips}</div>
+  </header>
+  <nav class="tabs" aria-label="Rangements">${tabs}</nav>
+  <div class="page" id="homeBody" style="padding-top:16px">${homeBody()}</div>
+  <a class="fab" href="#/add">${I.plus}Ajouter</a>`;
+}
+
+function homeBody() {
+  let html = '';
+  const st = storageById(S.tab);
+  const results = sortBottles(filteredBottles());
+  if (st) {
+    const active = S.q || S.color || S.soon;
+    const hits = new Set(active ? filteredBottles({ ignoreTab: true }).filter((b) => b.storage_id === st.id).flatMap((b) => b.slots || []) : []);
+    if (S.slotFilter) hits.add(S.slotFilter);
+    html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
+      ${renderPlan(st, S.bottles, { hits, interactive: true })}
+      <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En bordeaux : ce qui correspond à votre recherche.' : ''}</p></section>`;
+  }
+  if (S.slotFilter && st) {
+    html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
+  }
+  const title = S.tab === 'all' ? 'Toutes les bouteilles' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
+  html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2><span class="muted small">À boire en premier</span></div>`;
+  html += results.map(bottleItem).join('');
+  if (!results.length) {
+    html += S.bottles.length
+      ? '<p class="empty">Aucune bouteille ne correspond. Essayez un autre mot ou retirez un filtre.</p>'
+      : '<p class="empty">Votre cave est vide. Touchez « Ajouter » pour photographier une première étiquette.</p>';
+  }
+  return html;
+}
+
+function bottleItem(b) {
+  const status = drinkStatus(b);
+  const sub = [b.appellation && b.appellation !== b.name ? b.appellation : b.producer, b.region].filter(Boolean).join(' · ');
+  const lead = b.photo ? `<img class="thumb" src="${esc(b.photo)}" alt="">` : colorDot(b.color, true);
+  return `<a class="bottle" href="#/b/${esc(b.id)}">${lead}
+    <span class="bottle-main"><span class="bottle-name">${b.photo ? colorDot(b.color) + ' ' : ''}${esc(b.name)}</span>
+      ${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}
+      <span class="pills"><span class="pill">${esc(locationText(b))}</span>${status && status.key !== 'wait' ? `<span class="pill warn">${status.label}</span>` : ''}</span></span>
+    <span class="bottle-side"><span class="bottle-year">${esc(b.vintage || 'NM')}</span><span class="muted small">×${b.quantity}</span></span></a>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fiche bouteille                                                      */
+/* ------------------------------------------------------------------ */
+function renderBottle(id) {
+  const b = bottleById(id);
+  if (!b) return go('#/');
+  const st = storageById(b.storage_id);
+  const status = drinkStatus(b);
+  const facts = [
+    ['Appellation', b.appellation], ['Domaine', b.producer], ['Région', [b.region, b.country].filter(Boolean).join(', ')],
+    ['Cépages', b.grapes], ['Prix', b.price ? `${Number(b.price).toLocaleString('fr-FR')} €` : ''],
+    ['Ajoutée le', b.created_at ? new Date(b.created_at).toLocaleDateString('fr-FR') : ''],
+  ].filter(([, v]) => v);
+  const sugg = b.drink_from || b.drink_until || b.pairings?.length || b.serving_temp;
+
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour à la cave">${I.back}</a><span style="flex:1"></span>
+    <a class="icon-btn ghost" href="#/edit/${esc(b.id)}" aria-label="Modifier la fiche">${I.edit}</a></div>
+  <div class="page" style="padding-top:4px">
+    <div class="hero">
+      ${b.photo ? `<img class="hero-photo" src="${esc(b.photo)}" alt="Étiquette">` : '<div class="hero-photo">Pas de photo</div>'}
+      <div class="hero-info">
+        <span class="color-tag">${colorDot(b.color)}${COLORS[b.color] || ''}</span>
+        <h1>${esc(b.name)}</h1>
+        <p class="muted" style="margin:0">${esc([b.producer, b.region].filter(Boolean).join(' · '))}</p>
+        <p class="display" style="margin:0;font-size:20px;font-weight:600">${esc(b.vintage || 'Non millésimé')} <span class="muted" style="font-family:Inter;font-weight:500">· ${b.quantity} bouteille${b.quantity > 1 ? 's' : ''}</span></p>
+      </div>
+    </div>
+    ${status && status.key !== 'wait' ? `<div class="notice">${status.key === 'past' ? 'La période idéale est passée : à ouvrir sans tarder.' : 'C’est le bon moment pour l’ouvrir.'}</div>` : ''}
+    ${sugg ? `<section class="card"><div class="row-between"><h2>Suggestions</h2><span class="pill auto">AUTO</span></div>${suggestionRows(b)}</section>` : ''}
+    <section class="card">
+      <div class="row-between"><h2>Où est-elle ?</h2><span class="muted small">${esc(st?.name || 'Non rangée')}</span></div>
+      ${st ? `<p style="margin:0;font-weight:500">${esc(slotsSummary(st, b.slots) || 'Pas d’emplacement précis')}</p>
+        ${renderPlan(st, S.bottles, { hits: new Set(b.slots || []), small: true })}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
+    </section>
+    ${facts.length ? `<section class="card" style="padding:4px 14px"><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>` : ''}
+    ${b.notes ? `<section class="card"><h2>Notes</h2><p style="margin:0;white-space:pre-line">${esc(b.notes)}</p></section>` : ''}
+    ${b.sources?.length ? `<section class="card sources"><h2>Sources des infos</h2>${b.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</section>` : ''}
+    <button class="btn danger" data-action="delete-bottle" data-id="${esc(b.id)}">Supprimer cette fiche</button>
+  </div>
+  <div class="bottom-bar">
+    <a class="btn" href="#/edit/${esc(b.id)}">Déplacer</a>
+    <button class="btn primary" data-action="drink-open" data-id="${esc(b.id)}" style="flex:1.3">On l’a bue</button>
+  </div>`;
+}
+
+function suggestionRows(b) {
+  let html = '';
+  if (b.drink_from || b.drink_until) {
+    html += `<div class="sugg-row"><span class="sugg-ico" style="background:var(--warn-bg)">${I.clock}</span>
+      <div style="flex:1;display:flex;flex-direction:column;gap:4px"><span class="muted">Quand la boire</span>
+      <strong>${windowText(b.drink_from, b.drink_until)}</strong>${windowBar(b.drink_from, b.drink_until)}</div></div>`;
+  }
+  if (b.pairings?.length) {
+    html += `<div class="sugg-row"><span class="sugg-ico" style="background:var(--accent-soft)">${I.fork}</span>
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px"><span class="muted">À servir avec</span>
+      <div class="pills">${b.pairings.map((p) => `<span class="pill" style="font-size:12px;padding:4px 10px">${esc(p)}</span>`).join('')}</div></div></div>`;
+  }
+  if (b.serving_temp) {
+    html += `<div class="sugg-row"><span class="sugg-ico" style="background:var(--auto-bg)">${I.temp}</span>
+      <div style="flex:1"><span class="muted">Température de service</span><br><strong>${esc(b.serving_temp)}</strong></div></div>`;
+  }
+  return html;
+}
+
+function openDrink(id) {
+  const b = bottleById(id);
+  const distinct = [...new Set(b.slots || [])];
+  const unplaced = (b.quantity || 0) - (b.slots?.length || 0);
+  const options = distinct.map((s) => ({ key: s, label: slotLabel(storageById(b.storage_id), s) }));
+  if (unplaced > 0 && options.length) options.push({ key: '', label: 'Non placée' });
+  S.drink = { id, slot: options[0]?.key ?? '', rating: 0, comment: '', options };
+  renderDrink();
+}
+
+function renderDrink() {
+  const d = S.drink, b = bottleById(d.id);
+  modalRoot.innerHTML = `<div class="modal-back" data-action="drink-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="drinkTitle" data-stop="1">
+    <h2 id="drinkTitle">Santé ! ${esc(b.name)}</h2>
+    ${d.options.length > 1 ? `<div class="field"><span class="label">Laquelle avez-vous prise ?</span><div class="pills">${d.options.map((o) =>
+      `<button class="chip" data-action="drink-slot" data-v="${esc(o.key)}" aria-pressed="${d.slot === o.key}">${esc(o.label)}</button>`).join('')}</div></div>` : ''}
+    <div class="field"><span class="label">Votre note</span><div class="stars">${[1, 2, 3, 4, 5].map((n) =>
+      `<button data-action="drink-rate" data-v="${n}" aria-pressed="${d.rating >= n}" aria-label="${n} sur 5">★</button>`).join('')}</div></div>
+    <div class="field"><label for="drinkComment">Commentaire (facultatif)</label><textarea class="input" id="drinkComment" rows="2" placeholder="Avec quoi, avec qui, vos impressions…">${esc(d.comment)}</textarea></div>
+    <p class="muted small" style="margin:0">${b.quantity > 1 ? `Il en restera ${b.quantity - 1}.` : 'C’était la dernière : la fiche passera dans l’historique.'}</p>
+    <div style="display:flex;gap:10px"><button class="btn" data-action="drink-close" style="flex:1">Annuler</button>
+      <button class="btn primary" data-action="drink-confirm" style="flex:1.4">Valider</button></div>
+  </div></div>`;
+  document.getElementById('drinkComment').oninput = (e) => { S.drink.comment = e.target.value; };
+}
+
+async function confirmDrink() {
+  const d = S.drink, b = bottleById(d.id);
+  const slots = [...(b.slots || [])];
+  if (d.slot) { const i = slots.lastIndexOf(d.slot); if (i >= 0) slots.splice(i, 1); }
+  else if (slots.length >= b.quantity) slots.pop();
+  const quantity = b.quantity - 1;
+  try {
+    await S.store.addHistory({ name: b.name, vintage: b.vintage || null, color: b.color, appellation: b.appellation || null, rating: d.rating || null, comment: d.comment || null });
+    if (quantity <= 0) await S.store.deleteBottle(b.id);
+    else await S.store.saveBottle({ ...b, quantity, slots });
+    await loadData();
+    modalRoot.innerHTML = ''; S.drink = null;
+    toast(quantity <= 0 ? 'Bouteille passée dans l’historique' : `Plus que ${quantity} en stock`);
+    if (quantity <= 0) go('#/'); else renderBottle(b.id);
+  } catch (e) { toast('Erreur : ' + e.message, 4000); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Formulaire ajout / modification                                      */
+/* ------------------------------------------------------------------ */
+function newForm(b) {
+  if (b) return { ...b, vintage: b.vintage ?? '', price: b.price ?? '', slots: [...(b.slots || [])], pairings: [...(b.pairings || [])], sources: [...(b.sources || [])], auto: new Set(), editSugg: false };
+  const lastStorage = localStorage.getItem('ma-cave-last-storage');
+  return {
+    name: '', producer: '', appellation: '', region: '', country: '', color: 'rouge', vintage: '', grapes: '', quantity: 1,
+    storage_id: storageById(lastStorage) ? lastStorage : S.storages[0]?.id || null, slots: [],
+    drink_from: null, drink_until: null, pairings: [], serving_temp: '', price: '', notes: '', photo: '', sources: [],
+    auto: new Set(), analyzing: false, analyzeError: '', analyzed: false, editSugg: false,
+  };
+}
+
+function fieldInput(name, label, opts = {}) {
+  const f = S.form;
+  const auto = f.auto.has(name);
+  return `<div class="field"><label for="f-${name}">${label}${auto ? ' <span class="pill auto">AUTO</span>' : ''}</label>
+    <input class="input${auto ? ' auto' : ''}" id="f-${name}" data-f="${name}" value="${esc(f[name] ?? '')}" ${opts.attrs || ''}></div>`;
+}
+
+function renderForm() {
+  const f = S.form;
+  const editing = !!f.id;
+  const st = storageById(f.storage_id);
+  const scan = f.analyzing
+    ? `<div class="scan" aria-live="polite"><span class="scan-ico">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : ''}</span><span class="scan-text"><strong>Recherche du vin…</strong><span>Lecture de l’étiquette (quelques secondes)</span></span><span class="spinner" aria-hidden="true"></span></div>`
+    : `<label class="scan"><span class="scan-ico">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : I.camera}</span>
+        <span class="scan-text">${f.analyzed ? `<span class="ok">${I.check} Vin reconnu</span><strong>${esc(f.name || 'Étiquette lue')}</strong><span>Vérifiez les champs AUTO, puis enregistrez. Touchez pour reprendre la photo.</span>`
+          : `<strong>${f.photo ? 'Reprendre la photo' : 'Photographier l’étiquette'}</strong><span>Les infos et suggestions se remplissent toutes seules</span>`}</span>
+        <input type="file" accept="image/*" id="photoInput" aria-label="Photo de l’étiquette"></label>`;
+  const qtyPlaced = f.slots.length;
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1></div>
+  <form class="page" id="bottleForm" style="padding-top:4px" novalidate>
+    ${scan}
+    ${f.analyzeError ? `<div class="notice error">${esc(f.analyzeError)}</div>` : ''}
+    ${f.auto.size ? '<p class="muted small" style="margin:0"><span class="pill auto">AUTO</span> = rempli automatiquement, modifiable</p>' : ''}
+    ${fieldInput('name', 'Nom du vin *', { attrs: 'required autocomplete="off"' })}
+    <div class="grid-2">${fieldInput('producer', 'Domaine / château')}${fieldInput('appellation', 'Appellation')}</div>
+    <fieldset class="field"><legend>Couleur${f.auto.has('color') ? ' <span class="pill auto">AUTO</span>' : ''}</legend>
+      <div class="seg">${Object.entries(COLORS).map(([k, l]) => `<button type="button" data-action="f-color" data-v="${k}" aria-pressed="${f.color === k}">${colorDot(k)}${l}</button>`).join('')}</div></fieldset>
+    <div class="grid-2">${fieldInput('vintage', 'Millésime', { attrs: 'inputmode="numeric" placeholder="ex. 2020"' })}
+      <div class="field"><span class="label" id="qtyLbl">Quantité</span><div class="stepper" role="group" aria-labelledby="qtyLbl">
+        <button type="button" data-action="qty" data-v="-1" aria-label="Une de moins">−</button><span id="qtyVal">${f.quantity}</span>
+        <button type="button" data-action="qty" data-v="1" aria-label="Une de plus">+</button></div></div></div>
+    <div class="grid-2">${fieldInput('region', 'Région')}${fieldInput('grapes', 'Cépages')}</div>
+    <div class="grid-2">${fieldInput('price', 'Prix (€)', { attrs: 'inputmode="decimal"' })}${fieldInput('country', 'Pays')}</div>
+
+    <section class="card">
+      <div class="row-between"><h2>Suggestions</h2>${f.drink_from || f.drink_until || f.pairings.length ? '<span class="pill auto">AUTO</span>' : ''}</div>
+      ${!f.editSugg && (f.drink_from || f.drink_until || f.pairings.length || f.serving_temp) ? suggestionRows(f)
+        : !f.editSugg ? '<p class="muted" style="margin:0">Elles s’affichent après la photo de l’étiquette (période idéale, accords, température).</p>' : ''}
+      ${f.editSugg ? `<div class="grid-2">
+          <div class="field"><label for="f-df">Idéal à partir de</label><input class="input" id="f-df" data-f="drink_from" inputmode="numeric" value="${esc(f.drink_from ?? '')}"></div>
+          <div class="field"><label for="f-du">Idéal jusqu’en</label><input class="input" id="f-du" data-f="drink_until" inputmode="numeric" value="${esc(f.drink_until ?? '')}"></div></div>
+        <div class="field"><label for="f-pa">Accords (séparés par des virgules)</label><input class="input" id="f-pa" data-f="pairings" value="${esc(f.pairings.join(', '))}"></div>
+        <div class="field"><label for="f-st">Température de service</label><input class="input" id="f-st" data-f="serving_temp" value="${esc(f.serving_temp ?? '')}"></div>` : ''}
+      <button type="button" class="link-btn" data-action="toggle-sugg" style="align-self:flex-start">${f.editSugg ? 'Terminer' : 'Ajuster les suggestions'}</button>
+      ${f.sources.length ? `<div class="sources"><span class="muted small">Sources :</span>${f.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</div>` : ''}
+    </section>
+
+    <section class="card" id="locCard">
+      <h2>Où la ranger ?</h2>
+      <div class="pills">${S.storages.map((s) => `<button type="button" class="chip" data-action="f-storage" data-v="${esc(s.id)}" aria-pressed="${f.storage_id === s.id}">${esc(s.name)}</button>`).join('')}
+        <button type="button" class="chip" data-action="f-storage" data-v="" aria-pressed="${!st}">Pas rangée</button></div>
+      ${st ? `<p class="muted small" style="margin:0">${isMulti(st) ? 'Touchez un triangle autant de fois qu’il y a de bouteilles dedans.' : 'Touchez les places libres (pointillés) où vous posez les bouteilles.'}</p>
+        ${renderPlan(st, S.bottles, { interactive: true, selected: countMap(f.slots), ignoreBottleId: f.id })}
+        <div class="sel-list">${[...countMap(f.slots)].map(([k, n]) => `<span class="sel-chip">${esc(slotLabel(st, k))}${n > 1 ? ' ×' + n : ''}<button type="button" data-action="unslot" data-v="${esc(k)}" aria-label="Retirer ${esc(slotLabel(st, k))}">×</button></span>`).join('')}</div>
+        <p class="small" style="margin:0;font-weight:500">${qtyPlaced}/${f.quantity} bouteille${f.quantity > 1 ? 's' : ''} placée${qtyPlaced > 1 ? 's' : ''}</p>` : ''}
+    </section>
+
+    <div class="field"><label for="f-notes">Notes</label><textarea class="input" id="f-notes" data-f="notes" rows="3" placeholder="Offerte par…, à garder pour…">${esc(f.notes ?? '')}</textarea></div>
+  </form>
+  <div class="bottom-bar"><button class="btn primary" data-action="save-bottle" ${f.analyzing ? 'disabled' : ''}>${editing ? 'Enregistrer' : `Ajouter ${f.quantity > 1 ? f.quantity + ' bouteilles' : 'à la cave'}`}</button></div>`;
+
+  const pi = document.getElementById('photoInput');
+  if (pi) pi.onchange = (e) => { const file = e.target.files?.[0]; if (file) handlePhoto(file); };
+}
+
+function countMap(slots) {
+  const m = new Map();
+  for (const s of slots) m.set(s, (m.get(s) || 0) + 1);
+  return m;
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Image illisible'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function resizeTo(img, max, quality) {
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+async function handlePhoto(file) {
+  const f = S.form;
+  try {
+    const img = await loadImage(file);
+    f.photo = resizeTo(img, 400, 0.72);
+    const big = resizeTo(img, 1280, 0.82).split(',')[1];
+    f.analyzing = true; f.analyzeError = ''; renderForm();
+    const r = await S.store.analyzeLabel(big);
+    if (S.form !== f) return; // l'utilisateur a quitté l'écran
+    applyAnalysis(f, r);
+    f.analyzed = true;
+  } catch (e) {
+    f.analyzeError = e.message;
+  }
+  f.analyzing = false;
+  if (S.form === f) renderForm();
+}
+
+function applyAnalysis(f, r) {
+  const set = (key, val) => { if (val !== null && val !== undefined && val !== '') { f[key] = val; f.auto.add(key); } };
+  set('name', r.name); set('producer', r.producer); set('appellation', r.appellation); set('region', r.region);
+  set('country', r.country); set('grapes', r.grapes);
+  if (COLORS[r.color]) set('color', r.color);
+  if (Number.isInteger(r.vintage)) set('vintage', r.vintage);
+  if (Number.isInteger(r.drink_from)) f.drink_from = r.drink_from;
+  if (Number.isInteger(r.drink_until)) f.drink_until = r.drink_until;
+  if (Array.isArray(r.pairings)) f.pairings = r.pairings.filter(Boolean).slice(0, 6);
+  if (r.serving_temp) f.serving_temp = r.serving_temp;
+  if (typeof r.price_estimate === 'number' && !f.price) set('price', r.price_estimate);
+  if (r.description && !f.notes) f.notes = r.description;
+  if (Array.isArray(r.sources)) f.sources = r.sources.slice(0, 5);
+  if (r.confidence === 'faible') f.analyzeError = 'Reconnaissance incertaine : vérifiez bien les informations.';
+}
+
+async function saveBottle() {
+  const f = S.form;
+  if (!f.name.trim()) { toast('Indiquez au moins le nom du vin'); document.getElementById('f-name')?.focus(); return; }
+  const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
+  const price = parseFloat(String(f.price).replace(',', '.'));
+  const st = storageById(f.storage_id);
+  const data = {
+    id: f.id, name: f.name.trim(), producer: f.producer?.trim() || null, appellation: f.appellation?.trim() || null,
+    region: f.region?.trim() || null, country: f.country?.trim() || null, color: f.color, vintage: int(f.vintage),
+    grapes: f.grapes?.trim() || null, quantity: Math.max(1, f.quantity), storage_id: st ? st.id : null,
+    slots: st ? f.slots.slice(0, Math.max(1, f.quantity)) : [], drink_from: int(f.drink_from), drink_until: int(f.drink_until),
+    pairings: f.pairings, serving_temp: f.serving_temp || null, price: Number.isFinite(price) ? price : null,
+    notes: f.notes?.trim() || null, photo: f.photo || null, sources: f.sources,
+  };
+  const btn = document.querySelector('[data-action="save-bottle"]'); if (btn) btn.disabled = true;
+  try {
+    const id = await S.store.saveBottle(data);
+    if (st) localStorage.setItem('ma-cave-last-storage', st.id);
+    await loadData();
+    S.form = null;
+    toast(f.id ? 'Fiche enregistrée' : 'Ajoutée à la cave');
+    go('#/b/' + id);
+  } catch (e) { toast('Erreur : ' + e.message, 4000); if (btn) btn.disabled = false; }
+}
+
+function formSlot(key) {
+  const f = S.form, st = storageById(f.storage_id);
+  if (!st) return;
+  if (isMulti(st)) f.slots.push(key);
+  else if (f.slots.includes(key)) f.slots = f.slots.filter((s) => s !== key);
+  else {
+    const occ = occupancy(st, S.bottles.filter((b) => b.id !== f.id));
+    if (occ[key]?.length) { toast(`Place prise par : ${occ[key][0].name}`); return; }
+    f.slots.push(key);
+  }
+  if (f.slots.length > f.quantity) f.quantity = f.slots.length;
+  renderForm();
+}
+
+/* ------------------------------------------------------------------ */
+/* Réglages, rangements, historique                                     */
+/* ------------------------------------------------------------------ */
+function renderSettings() {
+  const byColor = Object.keys(COLORS).map((k) => [k, total(S.bottles.filter((b) => b.color === k))]);
+  const soon = total(S.bottles.filter((b) => { const s = drinkStatus(b); return s && s.key !== 'wait'; }));
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour">${I.back}</a><h1>Réglages</h1></div>
+  <div class="page" style="padding-top:4px">
+    <section class="card"><h2>En un coup d’œil</h2>
+      <div class="stat-grid">
+        <div class="stat"><b>${total(S.bottles)}</b><span>bouteilles</span></div>
+        <div class="stat"><b>${soon}</b><span>à boire bientôt</span></div>
+        <div class="stat"><b>${S.bottles.length}</b><span>références</span></div>
+        ${byColor.filter(([, n]) => n).map(([k, n]) => `<div class="stat"><b>${n}</b><span>${colorDot(k)}${COLORS[k]}</span></div>`).join('')}
+      </div></section>
+
+    <section class="card"><h2>Notre cave</h2>
+      <div class="field"><label for="caveNameEdit">Nom</label><div style="display:flex;gap:8px"><input class="input" id="caveNameEdit" value="${esc(S.cave.name)}"><button class="btn" data-action="rename-cave">OK</button></div></div>
+      ${S.store.mode === 'supabase' ? `<div class="field"><span class="label">Code d’invitation pour votre partenaire</span>
+        <div style="display:flex;gap:8px;align-items:center"><span class="display" style="font-size:26px;font-weight:700;letter-spacing:3px;flex:1">${esc(S.cave.code)}</span>
+        <button class="btn" data-action="share-code">Partager</button></div>
+        <p class="muted small" style="margin:0">Il crée son compte dans l’appli, puis choisit « Rejoindre une cave » avec ce code.</p></div>` : ''}
+    </section>
+
+    <section class="card"><div class="row-between"><h2>Rangements</h2><a class="link-btn" href="#/storage/new">+ Ajouter</a></div>
+      <div class="list-plain">${S.storages.map((s) => `<a class="list-item" href="#/storage/${esc(s.id)}" style="text-decoration:none">
+        <span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span></span>
+        <span class="muted small">${total(S.bottles.filter((b) => b.storage_id === s.id))}${capacity(s) ? '/' + capacity(s) : ''}</span></a>`).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
+    </section>
+
+    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique des dégustations</strong><br><span class="muted small">Les bouteilles bues, avec vos notes</span></span>›</a>
+    <button class="btn" data-action="export">Télécharger une sauvegarde</button>
+    ${S.store.mode === 'demo' ? `<div class="notice info">Mode démo : pour partager la cave à deux et activer la reconnaissance d’étiquette, suivez le guide d’installation (GUIDE.md).</div>
+      <button class="btn danger" data-action="reset-demo">Réinitialiser la démo</button>`
+      : `<p class="muted small" style="margin:0">Connecté : ${esc(S.user?.email || '')}</p><button class="btn" data-action="logout">Se déconnecter</button>`}
+  </div>`;
+}
+
+function renderStorageEditor(id) {
+  if (!S.sform || (S.sform.id || 'new') !== id) {
+    const s = id === 'new' ? null : storageById(id);
+    if (id !== 'new' && !s) return go('#/settings');
+    S.sform = s ? { id: s.id, name: s.name, type: s.type, config: { ...TYPES[s.type].defaults, ...s.config } }
+      : { name: '', type: 'grille', config: { ...TYPES.grille.defaults } };
+  }
+  const f = S.sform;
+  const c = f.config;
+  const num = (key, label, min, max) => `<div class="field"><label for="sc-${key}">${label}</label><input class="input" type="number" inputmode="numeric" id="sc-${key}" data-sc="${key}" min="${min}" max="${max}" value="${esc(c[key])}"></div>`;
+  let dims = '';
+  if (f.type === 'cubes') dims = `<div class="grid-2">${num('rows', 'Rangées de cubes', 1, 10)}${num('cols', 'Cubes par rangée', 1, 10)}</div>`;
+  if (f.type === 'grille') dims = `<div class="grid-2">${num('rows', 'Nombre de rangées', 1, 20)}${num('cols', 'Places par rangée', 1, 12)}</div>
+    <div class="grid-2"><div class="field"><label for="sc-rowLabel">Nom d’une rangée</label><input class="input" id="sc-rowLabel" data-sc="rowLabel" value="${esc(c.rowLabel)}" placeholder="Clayette, Rang…"></div>
+    <div class="field"><label for="sc-last">Nom de la dernière (facultatif)</label><input class="input" id="sc-last" data-sc="lastRowLabel" value="${esc(c.lastRowLabel || '')}" placeholder="Fond"></div></div>
+    <fieldset class="field"><legend>Apparence</legend><div class="pills">
+      <button type="button" class="chip" data-action="sc-style" data-v="cave" aria-pressed="${c.style !== 'portant'}">Cave sombre</button>
+      <button type="button" class="chip" data-action="sc-style" data-v="portant" aria-pressed="${c.style === 'portant'}">Portant / étagère</button></div></fieldset>`;
+  if (f.type === 'losanges') dims = `<div class="grid-2">${num('rows', 'Rangées', 1, 10)}${num('perRow', 'Alvéoles par rangée', 1, 12)}</div>`;
+
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1></div>
+  <div class="page" style="padding-top:4px">
+    ${!f.id ? `<div class="field"><span class="label">Partir d’un modèle</span><div class="pills">${TEMPLATES.map((t, i) => `<button type="button" class="chip" data-action="sc-template" data-v="${i}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}
+    <div class="field"><label for="sf-name">Nom</label><input class="input" id="sf-name" data-sf="name" value="${esc(f.name)}" placeholder="ex. Meuble du salon"></div>
+    <fieldset class="field"><legend>Type</legend><div class="list-plain">${Object.entries(TYPES).map(([k, t]) => `<button type="button" class="list-item" data-action="sc-type" data-v="${k}" aria-pressed="${f.type === k}" style="text-align:left;${f.type === k ? 'border:2px solid var(--ink)' : ''}">
+      <span class="grow"><strong>${t.label}</strong><br><span class="muted small">${t.desc}</span></span></button>`).join('')}</div></fieldset>
+    ${dims}
+    <section class="card"><h2>Aperçu</h2><div id="sfPreview">${renderPlan({ ...f, id: f.id || '__new' }, S.bottles)}</div></section>
+    ${f.id ? '<p class="muted small" style="margin:0">Si vous réduisez la taille, les bouteilles placées sur des emplacements disparus restent dans la liste mais n’apparaissent plus sur le plan : pensez à les déplacer.</p>' : ''}
+    ${f.id ? `<button class="btn danger" data-action="delete-storage">Supprimer ce rangement</button>` : ''}
+  </div>
+  <div class="bottom-bar"><button class="btn primary" data-action="save-storage">Enregistrer</button></div>`;
+}
+
+function clampConfig(f) {
+  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12] };
+  for (const [k, [a, b]] of Object.entries(lim)) {
+    if (k in f.config) f.config[k] = Math.min(b, Math.max(a, parseInt(f.config[k], 10) || a));
+  }
+}
+
+function renderHistory() {
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1></div>
+  <div class="page" style="padding-top:4px">
+    ${S.history.length ? S.history.map((h) => `<div class="list-item">${colorDot(h.color, true)}<span class="grow">
+      <strong>${esc(h.name)}</strong> ${h.vintage ? `<span class="muted">${esc(h.vintage)}</span>` : ''}<br>
+      <span class="muted small">${new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}${h.rating ? ' · ' + '★'.repeat(h.rating) : ''}</span>
+      ${h.comment ? `<br><span class="small">${esc(h.comment)}</span>` : ''}</span></div>`).join('')
+      : '<p class="empty">Rien pour l’instant. Quand vous ouvrez une bouteille, touchez « On l’a bue » sur sa fiche.</p>'}
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Événements                                                           */
+/* ------------------------------------------------------------------ */
+const actions = {
+  'toggle-login': () => { S.loginMode = S.loginMode === 'in' ? 'up' : 'in'; renderLogin(); },
+  forgot: async () => {
+    const email = document.getElementById('email')?.value.trim();
+    if (!email) return renderLogin('Saisissez d’abord votre e-mail.', true);
+    try { await S.store.resetPassword(email); renderLogin('Un e-mail de réinitialisation vous a été envoyé.'); }
+    catch (e) { renderLogin(e.message, true); }
+  },
+  logout: async () => { await S.store.signOut(); S.user = null; S.cave = null; location.hash = '#/'; route(); },
+  color: (el) => { S.color = S.color === el.dataset.v ? null : el.dataset.v; S.slotFilter = null; renderHome(); },
+  soon: () => { S.soon = !S.soon; S.slotFilter = null; renderHome(); },
+  tab: (el) => { S.tab = el.dataset.v; S.slotFilter = null; renderHome(); },
+  'clear-slot': () => { S.slotFilter = null; document.getElementById('homeBody').innerHTML = homeBody(); },
+  'drink-open': (el) => openDrink(el.dataset.id),
+  'drink-close': (el, e) => { if (e.target.closest('[data-stop]') && el.classList.contains('modal-back')) return; modalRoot.innerHTML = ''; S.drink = null; },
+  'drink-slot': (el) => { S.drink.slot = el.dataset.v; renderDrink(); },
+  'drink-rate': (el) => { const n = +el.dataset.v; S.drink.rating = S.drink.rating === n ? 0 : n; renderDrink(); },
+  'drink-confirm': () => confirmDrink(),
+  'delete-bottle': async (el) => {
+    if (!confirm('Supprimer définitivement cette fiche ? (Pour une bouteille bue, utilisez plutôt « On l’a bue ».)')) return;
+    await S.store.deleteBottle(el.dataset.id); await loadData(); toast('Fiche supprimée'); go('#/');
+  },
+  'f-color': (el) => { S.form.color = el.dataset.v; S.form.auto.delete('color'); renderForm(); },
+  qty: (el) => {
+    const f = S.form; f.quantity = Math.max(1, Math.min(999, f.quantity + Number(el.dataset.v)));
+    if (f.slots.length > f.quantity) f.slots = f.slots.slice(0, f.quantity);
+    renderForm();
+  },
+  'f-storage': (el) => { S.form.storage_id = el.dataset.v || null; S.form.slots = []; renderForm(); },
+  unslot: (el) => { const i = S.form.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.form.slots.splice(i, 1); renderForm(); },
+  'toggle-sugg': () => { S.form.editSugg = !S.form.editSugg; renderForm(); },
+  'save-bottle': () => saveBottle(),
+  'rename-cave': async () => {
+    const name = document.getElementById('caveNameEdit').value.trim();
+    if (!name) return;
+    await S.store.renameCave(name); S.cave.name = name; toast('Nom enregistré');
+  },
+  'share-code': async () => {
+    const text = `Rejoins notre cave dans l’appli Ma Cave : ${location.origin + location.pathname}\nCode d’invitation : ${S.cave.code}`;
+    try { if (navigator.share) await navigator.share({ title: 'Ma Cave', text }); else { await navigator.clipboard.writeText(text); toast('Invitation copiée'); } }
+    catch { /* partage annulé */ }
+  },
+  export: async () => {
+    const data = { exported_at: new Date().toISOString(), cave: S.cave, storages: S.storages, bottles: S.bottles, history: await S.store.listHistory() };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `ma-cave-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  },
+  'reset-demo': async () => { if (!confirm('Effacer les données de démo ?')) return; await S.store.resetDemo(); await loadData(); go('#/'); },
+  'sc-template': (el) => { const t = TEMPLATES[+el.dataset.v]; S.sform = { name: t.name, type: t.type, config: { ...t.config } }; renderStorageEditor('new'); },
+  'sc-type': (el) => { S.sform.type = el.dataset.v; S.sform.config = { ...TYPES[el.dataset.v].defaults }; renderStorageEditor(S.sform.id || 'new'); },
+  'sc-style': (el) => { S.sform.config.style = el.dataset.v; renderStorageEditor(S.sform.id || 'new'); },
+  'save-storage': async () => {
+    const f = S.sform; clampConfig(f);
+    if (!f.name.trim()) { toast('Donnez un nom au rangement'); return; }
+    await S.store.saveStorage({ id: f.id, name: f.name.trim(), type: f.type, config: f.config });
+    S.sform = null; await loadData(); toast('Rangement enregistré'); go('#/settings');
+  },
+  'delete-storage': async () => {
+    const f = S.sform, n = total(S.bottles.filter((b) => b.storage_id === f.id));
+    if (!confirm(n ? `Supprimer « ${f.name} » ? Ses ${n} bouteilles passeront dans « Non rangées ».` : `Supprimer « ${f.name} » ?`)) return;
+    await S.store.deleteStorage(f.id); S.sform = null; await loadData(); toast('Rangement supprimé'); go('#/settings');
+  },
+};
+
+document.addEventListener('click', (e) => {
+  const slot = e.target.closest('button[data-slot]');
+  if (slot) {
+    e.preventDefault();
+    if (S.form && (location.hash.startsWith('#/add') || location.hash.startsWith('#/edit'))) return formSlot(slot.dataset.slot);
+    S.slotFilter = S.slotFilter === slot.dataset.slot ? null : slot.dataset.slot;
+    document.getElementById('homeBody').innerHTML = homeBody();
+    return;
+  }
+  const el = e.target.closest('[data-action]');
+  if (!el || !actions[el.dataset.action]) return;
+  if (el.dataset.action === 'drink-close' && el.classList.contains('modal-back') && e.target !== el) return;
+  e.preventDefault();
+  actions[el.dataset.action](el, e);
+});
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'search') {
+    S.q = t.value; S.slotFilter = null;
+    document.getElementById('homeBody').innerHTML = homeBody();
+    return;
+  }
+  if (t.dataset.f && S.form) {
+    const k = t.dataset.f;
+    S.form[k] = k === 'pairings' ? t.value.split(',').map((s) => s.trim()).filter(Boolean) : t.value;
+    return;
+  }
+  if (t.dataset.sf && S.sform) { S.sform[t.dataset.sf] = t.value; return; }
+  if (t.dataset.sc && S.sform) {
+    const k = t.dataset.sc;
+    S.sform.config[k] = t.type === 'number' ? t.value : t.value;
+    const preview = { ...S.sform, config: { ...S.sform.config } };
+    clampConfig(preview);
+    document.getElementById('sfPreview').innerHTML = renderPlan({ ...preview, id: preview.id || '__new' }, S.bottles);
+  }
+});
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.drink) { modalRoot.innerHTML = ''; S.drink = null; } });
+window.addEventListener('hashchange', route);
+
+/* ------------------------------------------------------------------ */
+/* Démarrage                                                            */
+/* ------------------------------------------------------------------ */
+let unsubscribe = () => {};
+let refreshTimer = null;
+
+async function start() {
+  await loadData();
+  unsubscribe();
+  unsubscribe = S.store.subscribe(() => {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      await loadData();
+      const h = location.hash || '#/';
+      if (S.drink || h.startsWith('#/add') || h.startsWith('#/edit') || h.startsWith('#/storage')) return; // ne pas perturber une saisie
+      if (h === '#/' || h === '#') renderHome(); else route();
+    }, 400);
+  });
+  route();
+}
+
+async function boot() {
+  try {
+    S.store = await createStore();
+  } catch (e) {
+    app.innerHTML = `<div class="center-page"><p class="brand">Ma Cave</p><div class="notice error">Impossible de joindre le serveur. Vérifiez votre connexion internet puis rechargez la page.</div></div>`;
+    return;
+  }
+  const { user } = await S.store.init();
+  S.user = user;
+  if (S.store.mode === 'supabase') {
+    S.store.onAuth(async (u) => {
+      const changed = (u?.id || null) !== (S.user?.id || null);
+      S.user = u;
+      if (!changed) return;
+      S.cave = u ? await S.store.getCave() : null;
+      if (S.cave) await start(); else route();
+    });
+  }
+  if (user) S.cave = await S.store.getCave();
+  if (S.cave) await start(); else route();
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+boot();

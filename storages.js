@@ -1,0 +1,200 @@
+// Types de rangements, libellés des emplacements et dessin des plans.
+
+export const COLORS = {
+  rouge: 'Rouge', blanc: 'Blanc', rose: 'Rosé', bulles: 'Bulles', autre: 'Autre',
+};
+
+export const TYPES = {
+  cubes: {
+    label: 'Meuble à cubes en X',
+    desc: 'Cubes avec croisillons : 4 triangles par cube (haut, bas, gauche, droite).',
+    defaults: { rows: 2, cols: 3 },
+  },
+  grille: {
+    label: 'Cave à vin / portant / étagère',
+    desc: 'Des rangées (clayettes, rangs) avec un nombre de places fixe.',
+    defaults: { rows: 6, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' },
+  },
+  losanges: {
+    label: 'Casier en losanges',
+    desc: 'Casier accordéon en bois : alvéoles en quinconce.',
+    defaults: { rows: 2, perRow: 5 },
+  },
+};
+
+// Modèles proposés à la création (inspirés des rangements de départ).
+export const TEMPLATES = [
+  { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3 } },
+  { name: 'Cave à vin', type: 'grille', config: { rows: 7, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' } },
+  { name: 'Casier bois', type: 'losanges', config: { rows: 2, perRow: 5 } },
+  { name: 'Portant mural', type: 'grille', config: { rows: 3, cols: 3, style: 'portant', rowLabel: 'Rang', lastRowLabel: '' } },
+];
+
+const ZONES = ['t', 'b', 'g', 'd'];
+const ZONE_NAMES = { t: 'haut', b: 'bas', g: 'gauche', d: 'droite' };
+const letter = (i) => String.fromCharCode(65 + i);
+
+export function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function cfg(storage) {
+  return { ...TYPES[storage.type]?.defaults, ...(storage.config || {}) };
+}
+
+function rowName(c, i) {
+  const last = i === c.rows - 1 && c.lastRowLabel;
+  return last ? c.lastRowLabel : `${c.rowLabel || 'Rang'} ${i + 1}`;
+}
+
+function posName(c, j) {
+  if (c.cols === 3) return ['gauche', 'centre', 'droite'][j];
+  if (c.cols === 2) return ['gauche', 'droite'][j];
+  return `place ${j + 1}`;
+}
+
+/** Toutes les clés d'emplacement d'un rangement. */
+export function slotKeys(storage) {
+  const c = cfg(storage);
+  const keys = [];
+  if (storage.type === 'cubes') {
+    for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) for (const z of ZONES) keys.push(`${letter(r)}${k + 1}-${z}`);
+  } else if (storage.type === 'grille') {
+    for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) keys.push(`r${r + 1}-${k + 1}`);
+  } else if (storage.type === 'losanges') {
+    for (let n = 1; n <= c.rows * c.perRow; n++) keys.push(`k${n}`);
+  }
+  return keys;
+}
+
+/** Une place = une bouteille (grilles, losanges) ; un triangle de cube en accepte plusieurs. */
+export function isMulti(storage) {
+  return storage.type === 'cubes';
+}
+
+export function capacity(storage) {
+  const c = cfg(storage);
+  if (storage.type === 'cubes') return null;
+  if (storage.type === 'grille') return c.rows * c.cols;
+  return c.rows * c.perRow;
+}
+
+/** Libellé lisible d'un emplacement. */
+export function slotLabel(storage, key) {
+  if (!storage || !key) return '';
+  const c = cfg(storage);
+  if (storage.type === 'cubes') {
+    const [cube, z] = key.split('-');
+    return `Cube ${cube} · ${ZONE_NAMES[z] || z}`;
+  }
+  if (storage.type === 'grille') {
+    const m = /^r(\d+)-(\d+)$/.exec(key);
+    if (!m) return key;
+    return `${rowName(c, +m[1] - 1)} · ${posName(c, +m[2] - 1)}`;
+  }
+  if (storage.type === 'losanges') return `Alvéole ${key.slice(1)}`;
+  return key;
+}
+
+/** Résumé des emplacements d'une bouteille, ex. « Cube A1 · gauche ×2 ». */
+export function slotsSummary(storage, slots) {
+  if (!storage || !slots?.length) return '';
+  const counts = new Map();
+  for (const s of slots) counts.set(s, (counts.get(s) || 0) + 1);
+  return [...counts].map(([k, n]) => slotLabel(storage, k) + (n > 1 ? ` ×${n}` : '')).join(', ');
+}
+
+/** occupation : clé -> liste de { bottle } (une entrée par bouteille physique). */
+export function occupancy(storage, bottles) {
+  const occ = {};
+  for (const b of bottles) {
+    if (b.storage_id !== storage.id) continue;
+    for (const s of b.slots || []) (occ[s] ||= []).push(b);
+  }
+  return occ;
+}
+
+/**
+ * Dessine le plan d'un rangement.
+ * opts.hits : Set de clés à mettre en évidence (recherche / bouteille affichée)
+ * opts.selected : Map clé -> nombre (choix d'emplacement dans le formulaire)
+ * opts.small : version miniature
+ * opts.interactive : les emplacements sont des boutons (data-slot)
+ * opts.ignoreBottleId : bouteille en cours d'édition (ses places comptent comme libres)
+ */
+export function renderPlan(storage, bottles, opts = {}) {
+  const c = cfg(storage);
+  const occ = occupancy(storage, bottles.filter((b) => b.id !== opts.ignoreBottleId));
+  const hits = opts.hits || new Set();
+  const selected = opts.selected || new Map();
+  const small = opts.small ? ' small' : '';
+  const tag = opts.interactive ? 'button type="button"' : 'span';
+  const endTag = opts.interactive ? 'button' : 'span';
+
+  if (storage.type === 'cubes') {
+    let html = `<div class="cubes${small}" style="grid-template-columns: repeat(${c.cols}, minmax(0, 1fr))">`;
+    for (let r = 0; r < c.rows; r++) {
+      for (let k = 0; k < c.cols; k++) {
+        const cube = `${letter(r)}${k + 1}`;
+        html += `<div class="cube"><svg class="x" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3 3L97 97M97 3L3 97" stroke="#15151A" stroke-width="2.5"/></svg><span class="cube-label">${cube}</span>`;
+        for (const z of ZONES) {
+          const key = `${cube}-${z}`;
+          const n = (occ[key] || []).length;
+          const sel = selected.get(key) || 0;
+          const cls = ['zone', `z-${z}`, 'plan-slot'];
+          if (n) cls.push('filled');
+          if (hits.has(key)) cls.push('hit');
+          if (sel) cls.push('sel');
+          const text = sel ? `+${sel}${n ? ` (${n})` : ''}` : n || '–';
+          const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}`;
+          html += `<${tag} class="${cls.join(' ')}" data-slot="${key}" aria-label="${esc(aria)}">${text}</${endTag}>`;
+        }
+        html += '</div>';
+      }
+    }
+    return html + '</div>';
+  }
+
+  const dot = (key) => {
+    const list = occ[key] || [];
+    const sel = selected.get(key) || 0;
+    const cls = ['bslot', 'plan-slot'];
+    let style = '';
+    if (list.length) style = `background: var(--${list[0].color || 'rouge'})`;
+    else cls.push('empty');
+    if (hits.has(key)) cls.push('hit');
+    if (sel) cls.push('sel');
+    const label = slotLabel(storage, key) + (list.length ? ` : ${list[0].name}` : ' : libre');
+    const n = list.length > 1 ? `<span class="n">${list.length}</span>` : '';
+    return `<${tag} class="${cls.join(' ')}" style="${style}" data-slot="${key}" aria-label="${esc(label)}">${n}</${endTag}>`;
+  };
+
+  if (storage.type === 'grille') {
+    let html = `<div class="grille ${c.style === 'portant' ? 'portant' : 'cave'}${small}">`;
+    for (let r = 0; r < c.rows; r++) {
+      html += `<div class="g-row"><span class="g-label">${esc(rowName(c, r))}</span><div class="g-slots">`;
+      for (let k = 0; k < c.cols; k++) html += dot(`r${r + 1}-${k + 1}`);
+      html += '</div></div>';
+    }
+    return html + '</div>';
+  }
+
+  if (storage.type === 'losanges') {
+    let html = `<div class="losanges${small}">`;
+    for (let r = 0; r < c.rows; r++) {
+      html += `<div class="l-row${r % 2 ? ' offset' : ''}">`;
+      for (let i = 0; i < c.perRow; i++) html += `<span class="l-cell">${dot(`k${r * c.perRow + i + 1}`)}</span>`;
+      html += '</div>';
+    }
+    return html + '</div>';
+  }
+  return '';
+}
+
+export function describeStorage(storage) {
+  const c = cfg(storage);
+  if (storage.type === 'cubes') return `${c.rows * c.cols} cubes à croisillons`;
+  if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
+  if (storage.type === 'losanges') return `${c.rows * c.perRow} alvéoles`;
+  return '';
+}
