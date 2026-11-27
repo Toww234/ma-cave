@@ -618,7 +618,8 @@ function renderStorageEditor(id) {
       <button type="button" class="chip" data-action="sc-style" data-v="portant" aria-pressed="${c.style === 'portant'}">Portant / étagère</button></div></fieldset>`;
   if (f.type === 'losanges') dims = `<div class="field"><label for="sc-rowCounts">Alvéoles par rangée, de haut en bas</label>
     <input class="input" id="sc-rowCounts" data-sc="rowCounts" inputmode="numeric" value="${esc(rowCounts(c).join(', '))}" placeholder="ex. 3, 2, 3">
-    <span class="muted small">Un nombre par rangée, séparés par des virgules. Ex. « 3, 2, 3 » = 3 en haut, 2 au milieu, 3 en bas.</span></div>`;
+    <span class="muted small">Un nombre par rangée, séparés par des virgules. Ex. « 3, 2, 3 » = 3 en haut, 2 au milieu, 3 en bas.</span></div>
+    <button type="button" class="chip" data-action="sc-top" aria-pressed="${!!c.topExtra}" style="align-self:flex-start">Places sur le dessus (dans les creux du haut)</button>`;
 
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1></div>
@@ -643,7 +644,7 @@ function clampConfig(f) {
   if (f.type === 'losanges') {
     const raw = f.config.rowCounts;
     const list = Array.isArray(raw) ? raw : String(raw ?? '').split(/[^0-9]+/).filter(Boolean);
-    f.config = { rowCounts: rowCounts({ rowCounts: list }) };
+    f.config = { rowCounts: rowCounts({ rowCounts: list }), topExtra: !!f.config.topExtra };
   }
 }
 
@@ -713,6 +714,7 @@ const actions = {
   'reset-demo': async () => { if (!confirm('Effacer les données de démo ?')) return; await S.store.resetDemo(); await loadData(); go('#/'); },
   'sc-template': (el) => { const t = TEMPLATES[+el.dataset.v]; S.sform = { name: t.name, type: t.type, config: { ...t.config } }; renderStorageEditor('new'); },
   'sc-type': (el) => { S.sform.type = el.dataset.v; S.sform.config = { ...TYPES[el.dataset.v].defaults }; renderStorageEditor(S.sform.id || 'new'); },
+  'sc-top': () => { S.sform.config.topExtra = !S.sform.config.topExtra; renderStorageEditor(S.sform.id || 'new'); },
   'sc-style': (el) => { S.sform.config.style = el.dataset.v; renderStorageEditor(S.sform.id || 'new'); },
   'save-storage': async () => {
     const f = S.sform; clampConfig(f);

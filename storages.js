@@ -49,6 +49,10 @@ export function rowCounts(c) {
   return [3, 2, 3];
 }
 const sum = (a) => a.reduce((x, y) => x + y, 0);
+/** Places « sur le dessus » : posées dans les creux entre les alvéoles de la rangée du haut. */
+export function topSlots(c) {
+  return c.topExtra ? Math.max(0, rowCounts(c)[0] - 1) : 0;
+}
 
 function rowName(c, i) {
   const last = i === c.rows - 1 && c.lastRowLabel;
@@ -71,6 +75,7 @@ export function slotKeys(storage) {
     for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) keys.push(`r${r + 1}-${k + 1}`);
   } else if (storage.type === 'losanges') {
     for (let n = 1; n <= sum(rowCounts(c)); n++) keys.push(`k${n}`);
+    for (let n = 1; n <= topSlots(c); n++) keys.push(`kt${n}`);
   }
   return keys;
 }
@@ -84,7 +89,7 @@ export function capacity(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return null;
   if (storage.type === 'grille') return c.rows * c.cols;
-  return sum(rowCounts(c));
+  return sum(rowCounts(c)) + topSlots(c);
 }
 
 /** Libellé lisible d'un emplacement. */
@@ -100,7 +105,7 @@ export function slotLabel(storage, key) {
     if (!m) return key;
     return `${rowName(c, +m[1] - 1)} · ${posName(c, +m[2] - 1)}`;
   }
-  if (storage.type === 'losanges') return `Alvéole ${key.slice(1)}`;
+  if (storage.type === 'losanges') return key.startsWith('kt') ? `Dessus · place ${key.slice(2)}` : `Alvéole ${key.slice(1)}`;
   return key;
 }
 
@@ -190,6 +195,11 @@ export function renderPlan(storage, bottles, opts = {}) {
   if (storage.type === 'losanges') {
     let html = `<div class="losanges${small}">`;
     const counts = rowCounts(c);
+    if (topSlots(c)) {
+      html += '<div class="l-row l-top">';
+      for (let i = 1; i <= topSlots(c); i++) html += `<span class="l-cell open">${dot(`kt${i}`)}</span>`;
+      html += '</div>';
+    }
     let n = 0;
     counts.forEach((count, r) => {
       // Rangées de même taille qui se suivent : on décale une sur deux (quinconce).
@@ -207,6 +217,6 @@ export function describeStorage(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return `${c.rows * c.cols} cubes à croisillons`;
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
-  if (storage.type === 'losanges') { const rc = rowCounts(c); return `${sum(rc)} alvéoles (${rc.join('-')})`; }
+  if (storage.type === 'losanges') { const rc = rowCounts(c); const t = topSlots(c); return `${sum(rc)} alvéoles (${rc.join('-')})${t ? ` + ${t} dessus` : ''}`; }
   return '';
 }

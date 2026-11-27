@@ -231,3 +231,7 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .scan-actions .btn { position: relative; height: 48px; padding: 0 8px; gap: 6px; white-space: nowrap; border-color: transparent; cursor: pointer; }
 .scan-actions .btn svg { width: 20px; height: 20px; }
 .photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* Places sur le dessus du casier : creux en V entre les alvéoles du haut */
+.l-row.l-top { margin-bottom: -30px; position: relative; z-index: 1; }
+.l-cell.open { border-color: transparent; }
+.small .l-row.l-top { margin-bottom: -18px; }
