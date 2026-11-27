@@ -145,7 +145,7 @@ function renderLogin(msg = '', isError = false) {
     e.preventDefault();
     const email = document.getElementById('email').value.trim();
     const pw = document.getElementById('pw').value;
-    const btn = e.target.querySelector('button'); btn.disabled = true;
+    const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = signup ? 'Création du compte…' : 'Connexion…';
     try {
       if (signup) {
         const r = await S.store.signUp(email, pw);

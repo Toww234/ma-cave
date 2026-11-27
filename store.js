@@ -85,7 +85,10 @@ class SupabaseStore {
     const { data } = await this.sb.auth.getSession();
     return { user: data.session?.user || null };
   }
-  onAuth(cb) { this.sb.auth.onAuthStateChange((_e, session) => cb(session?.user || null)); }
+  onAuth(cb) {
+    // Important : ne jamais appeler Supabase directement dans ce rappel (risque de blocage) → on diffère avec setTimeout.
+    this.sb.auth.onAuthStateChange((_e, session) => { setTimeout(() => cb(session?.user || null), 0); });
+  }
   async signIn(email, password) {
     const { data, error } = await this.sb.auth.signInWithPassword({ email, password });
     if (error) throw new Error(frError(error.message));
@@ -111,9 +114,7 @@ class SupabaseStore {
     const { data, error } = await this.sb.rpc('create_cave', { p_name: name });
     if (error) throw new Error(error.message);
     this.cave = Array.isArray(data) ? data[0] : data;
-    for (const [i, t] of TEMPLATES.entries()) {
-      await this.sb.from('storages').insert({ cave_id: this.cave.id, name: t.name, type: t.type, config: t.config, position: i });
-    }
+    await this.sb.from('storages').insert(TEMPLATES.map((t, i) => ({ cave_id: this.cave.id, name: t.name, type: t.type, config: t.config, position: i })));
     return this.cave;
   }
   async joinCave(code) {
@@ -177,7 +178,7 @@ function frError(msg) {
 
 export async function createStore() {
   if (!CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY) return new LocalStore();
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   return new SupabaseStore(sb);
 }
