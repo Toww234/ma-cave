@@ -1,7 +1,8 @@
 // Ma Cave — application principale
 import { createStore } from './store.js';
+import { REGIONS, GRAPES } from './lists.js';
 import {
-  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, occupancy, isMulti, describeStorage, capacity,
+  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, isMulti, describeStorage, capacity,
 } from './storages.js';
 
 const YEAR = new Date().getFullYear();
@@ -302,7 +303,9 @@ function renderBottle(id) {
     ${sugg ? `<section class="card"><div class="row-between"><h2>Suggestions</h2><span class="pill auto">AUTO</span></div>${suggestionRows(b)}</section>` : ''}
     <section class="card">
       <div class="row-between"><h2>Où est-elle ?</h2><span class="muted small">${esc(st?.name || 'Non rangée')}</span></div>
-      ${st ? `<p style="margin:0;font-weight:500">${esc(slotsSummary(st, b.slots) || 'Pas d’emplacement précis')}</p>
+      ${st ? `${slotsDetail(st, b.slots).map((d) => `<div class="loc-line"><strong>${esc(d.group)}</strong><span class="muted">${esc(d.detail)}</span><span class="loc-n">×${d.count}</span></div>`).join('')
+          || '<p style="margin:0;font-weight:500">Pas d’emplacement précis</p>'}
+        ${(b.quantity || 0) > (b.slots?.length || 0) && b.slots?.length ? `<p class="muted small" style="margin:0">${b.quantity - b.slots.length} non placée(s) sur le plan</p>` : ''}
         ${renderPlan(st, S.bottles, { hits: new Set(b.slots || []), small: true })}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
     </section>
     ${facts.length ? `<section class="card" style="padding:4px 14px"><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>` : ''}
@@ -428,8 +431,9 @@ function renderForm() {
       <div class="field"><span class="label" id="qtyLbl">Quantité</span><div class="stepper" role="group" aria-labelledby="qtyLbl">
         <button type="button" data-action="qty" data-v="-1" aria-label="Une de moins">−</button><span id="qtyVal">${f.quantity}</span>
         <button type="button" data-action="qty" data-v="1" aria-label="Une de plus">+</button></div></div></div>
-    <div class="grid-2">${fieldInput('region', 'Région')}${fieldInput('grapes', 'Cépages')}</div>
-    <div class="grid-2">${fieldInput('price', 'Prix (€)', { attrs: 'inputmode="decimal"' })}${fieldInput('country', 'Pays')}</div>
+    <div class="grid-2">${regionField()}${fieldInput('country', 'Pays')}</div>
+    ${grapesField()}
+    <div class="grid-2">${fieldInput('price', 'Prix (€)', { attrs: 'inputmode="decimal"' })}</div>
 
     <section class="card">
       <div class="row-between"><h2>Suggestions</h2>${f.drink_from || f.drink_until || f.pairings.length ? '<span class="pill auto">AUTO</span>' : ''}</div>
@@ -461,6 +465,59 @@ function renderForm() {
   for (const pi of document.querySelectorAll('.photo-input')) {
     pi.onchange = (e) => { const file = e.target.files?.[0]; if (file) handlePhoto(file); };
   }
+}
+
+
+/* ---------- Listes avec saisie libre (région, cépages) ---------- */
+const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const splitGrapes = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+function regionField() {
+  const f = S.form, auto = f.auto.has('region');
+  return `<div class="field combo"><label for="f-region">Région${auto ? ' <span class="pill auto">AUTO</span>' : ''}</label>
+    <input class="input${auto ? ' auto' : ''}" id="f-region" data-f="region" data-combo="region" value="${esc(f.region ?? '')}" autocomplete="off" placeholder="Choisir ou saisir…" role="combobox" aria-controls="combo-region" aria-expanded="false">
+    <div class="combo-list" id="combo-region" role="listbox" hidden></div></div>`;
+}
+
+function grapesField() {
+  const f = S.form, auto = f.auto.has('grapes'), list = splitGrapes(f.grapes);
+  return `<div class="field combo"><label for="f-grape">Cépages${auto ? ' <span class="pill auto">AUTO</span>' : ''}</label>
+    ${list.length ? `<div class="sel-list">${list.map((g) => `<span class="sel-chip">${esc(g)}<button type="button" data-action="grape-remove" data-v="${esc(g)}" aria-label="Retirer ${esc(g)}">×</button></span>`).join('')}</div>` : ''}
+    <div style="display:flex;gap:8px"><input class="input" id="f-grape" data-combo="grapes" autocomplete="off" placeholder="${list.length ? 'Ajouter un autre cépage…' : 'Choisir ou saisir un cépage…'}" role="combobox" aria-controls="combo-grapes" aria-expanded="false" enterkeyhint="done">
+      <button type="button" class="btn" data-action="grape-add" style="flex-shrink:0">Ajouter</button></div>
+    <div class="combo-list" id="combo-grapes" role="listbox" hidden></div></div>`;
+}
+
+function showCombo(input) {
+  const kind = input.dataset.combo;
+  const box = document.getElementById('combo-' + kind);
+  if (!box) return;
+  const q = input.value.trim();
+  const taken = kind === 'grapes' ? splitGrapes(S.form.grapes).map(norm) : [];
+  const source = (kind === 'region' ? REGIONS : GRAPES).filter((x) => !taken.includes(norm(x)));
+  const matches = (q ? source.filter((x) => norm(x).includes(norm(q))) : source).slice(0, q ? 8 : 60);
+  const exact = matches.some((x) => norm(x) === norm(q));
+  let html = matches.map((x) => `<button type="button" class="combo-item" role="option" data-action="combo-pick" data-kind="${kind}" data-v="${esc(x)}">${esc(x)}</button>`).join('');
+  if (q && !exact) html += `<button type="button" class="combo-item free" role="option" data-action="combo-pick" data-kind="${kind}" data-v="${esc(q)}">Utiliser « ${esc(q)} »</button>`;
+  if (!html || (kind === 'region' && exact && matches.length === 1)) return hideCombo(kind);
+  box.innerHTML = html; box.hidden = false; input.setAttribute('aria-expanded', 'true');
+}
+
+function hideCombo(kind) {
+  const box = document.getElementById('combo-' + kind);
+  if (box) box.hidden = true;
+  document.querySelector(`[data-combo="${kind}"]`)?.setAttribute('aria-expanded', 'false');
+}
+
+function addGrape(value) {
+  const v = String(value || '').trim();
+  if (!v) return;
+  const list = splitGrapes(S.form.grapes);
+  const known = GRAPES.find((g) => norm(g) === norm(v));
+  if (!list.some((g) => norm(g) === norm(v))) list.push(known || v);
+  S.form.grapes = list.join(', ');
+  renderForm();
+  document.getElementById('f-grape')?.focus();
 }
 
 function countMap(slots) {
@@ -693,6 +750,18 @@ const actions = {
   },
   'f-storage': (el) => { S.form.storage_id = el.dataset.v || null; S.form.slots = []; renderForm(); },
   unslot: (el) => { const i = S.form.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.form.slots.splice(i, 1); renderForm(); },
+  'combo-pick': (el) => {
+    if (el.dataset.kind === 'region') {
+      S.form.region = el.dataset.v; S.form.auto.delete('region');
+      const input = document.getElementById('f-region'); if (input) input.value = el.dataset.v;
+      hideCombo('region');
+    } else addGrape(el.dataset.v);
+  },
+  'grape-add': () => addGrape(document.getElementById('f-grape')?.value),
+  'grape-remove': (el) => {
+    S.form.grapes = splitGrapes(S.form.grapes).filter((g) => g !== el.dataset.v).join(', ');
+    S.form.auto.delete('grapes'); renderForm();
+  },
   'toggle-sugg': () => { S.form.editSugg = !S.form.editSugg; renderForm(); },
   'save-bottle': () => saveBottle(),
   'rename-cave': async () => {
@@ -752,6 +821,7 @@ document.addEventListener('input', (e) => {
     document.getElementById('homeBody').innerHTML = homeBody();
     return;
   }
+  if (t.dataset.combo && S.form) showCombo(t);
   if (t.dataset.f && S.form) {
     const k = t.dataset.f;
     S.form[k] = k === 'pairings' ? t.value.split(',').map((s) => s.trim()).filter(Boolean) : t.value;
@@ -767,7 +837,19 @@ document.addEventListener('input', (e) => {
   }
 });
 
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.drink) { modalRoot.innerHTML = ''; S.drink = null; } });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.drink) { modalRoot.innerHTML = ''; S.drink = null; }
+  if (e.key === 'Escape' && e.target.dataset?.combo) hideCombo(e.target.dataset.combo);
+  if (e.key === 'Enter' && e.target.id === 'f-grape') { e.preventDefault(); addGrape(e.target.value); }
+  if (e.key === 'Enter' && e.target.id === 'f-region') { e.preventDefault(); hideCombo('region'); }
+});
+document.addEventListener('focusin', (e) => { if (e.target.dataset?.combo && S.form) showCombo(e.target); });
+document.addEventListener('focusout', (e) => {
+  const kind = e.target.dataset?.combo;
+  if (kind) setTimeout(() => { if (!document.activeElement?.closest?.('.combo')) hideCombo(kind); }, 200);
+});
+// Toucher la liste ne doit pas faire perdre le focus (sinon elle se ferme avant le choix)
+document.addEventListener('mousedown', (e) => { if (e.target.closest('.combo-list')) e.preventDefault(); });
 window.addEventListener('hashchange', route);
 
 /* ------------------------------------------------------------------ */

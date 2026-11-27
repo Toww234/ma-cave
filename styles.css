@@ -235,3 +235,17 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .l-row.l-top { margin-bottom: -30px; position: relative; z-index: 1; }
 .l-cell.open { border-color: transparent; }
 .small .l-row.l-top { margin-bottom: -18px; }
+
+/* Listes déroulantes avec saisie libre */
+.combo { position: relative; }
+.combo-list { position: absolute; left: 0; right: 0; top: 100%; margin-top: 4px; z-index: 30; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(31,26,28,.16); max-height: 280px; overflow-y: auto; }
+.combo-item { display: block; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: transparent; text-align: left; font-size: 15px; }
+.combo-item + .combo-item { border-top: 1px solid #EFEAE4; }
+.combo-item:active, .combo-item:focus-visible { background: var(--soft); }
+.combo-item.free { color: var(--accent); font-weight: 600; }
+
+/* Emplacements groupés sur la fiche */
+.loc-line { display: flex; align-items: baseline; gap: 10px; padding: 8px 0; border-bottom: 1px solid #EFEAE4; }
+.loc-line:last-of-type { border-bottom: 0; }
+.loc-line .muted { flex: 1; min-width: 0; }
+.loc-n { font-family: Outfit, sans-serif; font-weight: 600; }

@@ -151,6 +151,7 @@ class SupabaseStore {
     if (error) {
       let msg = error.message;
       try { const body = await error.context?.json?.(); if (body?.error) msg = body.error; } catch { /* ignore */ }
+      if (/Failed to send|fetch/i.test(msg)) msg = 'la fonction « analyze-label » ne répond pas. Vérifiez dans Supabase › Edge Functions qu’elle est bien déployée sous ce nom exact.';
       throw new Error('Reconnaissance impossible : ' + msg);
     }
     if (data?.error) throw new Error(data.error);

@@ -109,12 +109,55 @@ export function slotLabel(storage, key) {
   return key;
 }
 
-/** Résumé des emplacements d'une bouteille, ex. « Cube A1 · gauche ×2 ». */
+/** Découpe un emplacement en { groupe, détail } : « Cube B1 » + « bas », « Clayette 5 » + « gauche »… */
+function slotParts(storage, key) {
+  const c = cfg(storage);
+  if (storage.type === 'cubes') {
+    const [cube, z] = key.split('-');
+    return { group: `Cube ${cube}`, part: ZONE_NAMES[z] || z };
+  }
+  if (storage.type === 'grille') {
+    const m = /^r(\d+)-(\d+)$/.exec(key);
+    if (m) return { group: rowName(c, +m[1] - 1), part: posName(c, +m[2] - 1) };
+  }
+  if (storage.type === 'losanges') {
+    return key.startsWith('kt') ? { group: 'Dessus', part: `place ${key.slice(2)}` } : { group: 'Alvéoles', part: key.slice(1) };
+  }
+  return { group: key, part: '' };
+}
+
+function groupSlots(storage, slots) {
+  const groups = new Map();
+  for (const s of slots || []) {
+    const { group, part } = slotParts(storage, s);
+    if (!groups.has(group)) groups.set(group, { count: 0, parts: new Map() });
+    const g = groups.get(group);
+    g.count++;
+    g.parts.set(part, (g.parts.get(part) || 0) + 1);
+  }
+  return groups;
+}
+
+/** Résumé court pour la liste, ex. « Cube B1 ×6 » ou « Clayette 5 ×2, Fond ». */
 export function slotsSummary(storage, slots) {
   if (!storage || !slots?.length) return '';
-  const counts = new Map();
-  for (const s of slots) counts.set(s, (counts.get(s) || 0) + 1);
-  return [...counts].map(([k, n]) => slotLabel(storage, k) + (n > 1 ? ` ×${n}` : '')).join(', ');
+  const groups = [...groupSlots(storage, slots)];
+  const txt = groups.slice(0, 2).map(([g, { count, parts }]) => {
+    if (storage.type === 'losanges' && g === 'Alvéoles') return count === 1 ? `Alvéole ${[...parts.keys()][0]}` : `${count} alvéoles`;
+    if (count === 1 && storage.type !== 'cubes') return `${g} · ${[...parts.keys()][0]}`;
+    return g + (count > 1 ? ` ×${count}` : '');
+  });
+  if (groups.length > 2) txt.push(`+${groups.length - 2} autre${groups.length > 3 ? 's' : ''}`);
+  return txt.join(', ');
+}
+
+/** Détail ligne par ligne pour la fiche, ex. [{ group: 'Cube B1', count: 6, detail: 'bas ×2 · droite ×2 · gauche ×2' }]. */
+export function slotsDetail(storage, slots) {
+  if (!storage || !slots?.length) return [];
+  return [...groupSlots(storage, slots)].map(([group, { count, parts }]) => ({
+    group, count,
+    detail: [...parts].map(([p, n]) => p + (n > 1 ? ` ×${n}` : '')).join(' · '),
+  }));
 }
 
 /** occupation : clé -> liste de { bottle } (une entrée par bouteille physique). */
