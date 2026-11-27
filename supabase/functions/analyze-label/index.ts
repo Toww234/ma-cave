@@ -1,0 +1,184 @@
+// Ma Cave — fonction « analyze-label »
+// Reçoit la photo d'une étiquette et renvoie une fiche pré-remplie (JSON).
+// Les clés API restent ici, jamais dans l'appli.
+//
+// Deux moteurs possibles (secrets à définir dans Supabase › Edge Functions › Secrets) :
+//
+//  • Gemini (Google) — GRATUIT, choisi par défaut
+//      GEMINI_API_KEY   clé créée sur aistudio.google.com
+//      GEMINI_MODEL     (facultatif) modèle à utiliser, par défaut gemini-3.5-flash
+//    Lit l'étiquette et propose garde / accords d'après ses connaissances (pas de recherche web).
+//
+//  • Claude (Anthropic) — payant (quelques centimes par photo), plus précis
+//      ANTHROPIC_API_KEY  clé créée sur console.anthropic.com
+//      ANTHROPIC_MODEL    (facultatif) par défaut claude-sonnet-5-5
+//    Lit l'étiquette ET cherche le vin sur le web ; les sources sont affichées dans l'appli.
+//
+//  LABEL_PROVIDER (facultatif) = "gemini" ou "claude" pour forcer un moteur.
+//  Sinon : Gemini si GEMINI_API_KEY existe, Claude sinon.
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+class UserError extends Error {
+  constructor(message: string, public status = 502) { super(message); }
+}
+
+function prompt(year: number, withSearch: boolean) {
+  return `Tu es sommelier. Voici la photo de l'étiquette d'une bouteille (vin, ou parfois une autre boisson).
+1. Lis l'étiquette : nom de la cuvée, domaine ou château, appellation, millésime.
+2. ${withSearch
+    ? "Fais une recherche web sur ce vin précis (domaine + cuvée + millésime) pour compléter : région, pays, cépages, potentiel de garde, accords mets-vins, température de service, prix moyen constaté."
+    : "D'après tes connaissances de l'appellation, du domaine et du millésime, complète : région, pays, cépages habituels, potentiel de garde, accords mets-vins, température de service."}
+3. Nous sommes en ${year}. Donne la période idéale de dégustation en années (drink_from, drink_until) pour CE millésime.
+
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, avec exactement ces clés :
+{
+  "name": "nom court à afficher, ex. Château X ou Domaine Y – Cuvée Z",
+  "producer": "domaine ou château, ou null",
+  "appellation": "appellation, ou null",
+  "region": "région viticole, ou null",
+  "country": "pays, ou null",
+  "color": "rouge | blanc | rose | bulles | autre",
+  "vintage": année en nombre ou null,
+  "grapes": "cépages séparés par des virgules, ou null",
+  "drink_from": année en nombre ou null,
+  "drink_until": année en nombre ou null,
+  "pairings": ["3 à 5 accords courts en français, ex. Agneau rôti"],
+  "serving_temp": "ex. 16–18 °C, ou null",
+  "price_estimate": ${withSearch ? 'prix moyen en euros (nombre) ou null' : 'null'},
+  "description": "une phrase de présentation du vin, ou null",
+  "confidence": "haute | moyenne | faible"
+}
+Si une information est illisible ou inconnue, mets null plutôt que d'inventer. Effervescents (champagne, crémant…) : color = "bulles".`;
+}
+
+function extractJson(text: string) {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new UserError('Étiquette non reconnue. Essayez une photo plus nette et bien cadrée.', 422);
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new UserError('Réponse illisible, réessayez.', 422);
+  }
+}
+
+/* ---------------- Gemini (gratuit) ---------------- */
+async function withGemini(image: string, mediaType: string) {
+  const key = Deno.env.get('GEMINI_API_KEY')!;
+  // On essaie le modèle choisi, puis des modèles de secours si Google l'a retiré.
+  const models = [Deno.env.get('GEMINI_MODEL'), 'gemini-3.5-flash', 'gemini-3.1-flash-lite'].filter(Boolean) as string[];
+  let lastError = '';
+  for (const model of [...new Set(models)]) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [
+          { inline_data: { mime_type: mediaType, data: image } },
+          { text: prompt(new Date().getFullYear(), false) },
+        ] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 404) { lastError = `Modèle ${model} indisponible`; continue; }
+    if (res.status === 429) throw new UserError('Quota gratuit de reconnaissance atteint pour le moment. Réessayez un peu plus tard, ou remplissez la fiche à la main.', 429);
+    if (!res.ok) throw new UserError(data?.error?.message || `Erreur Gemini (${res.status})`);
+    // deno-lint-ignore no-explicit-any
+    const text = (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('\n');
+    return { wine: extractJson(text), sources: [] as { url: string; title: string }[] };
+  }
+  throw new UserError(`${lastError}. Indiquez un modèle valide dans le secret GEMINI_MODEL (voir aistudio.google.com).`);
+}
+
+/* ---------------- Claude (payant, avec recherche web) ---------------- */
+async function withClaude(image: string, mediaType: string) {
+  const key = Deno.env.get('ANTHROPIC_API_KEY')!;
+  const model = Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5';
+  // deno-lint-ignore no-explicit-any
+  const messages: any[] = [{
+    role: 'user',
+    content: [
+      { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+      { type: 'text', text: prompt(new Date().getFullYear(), true) },
+    ],
+  }];
+  // deno-lint-ignore no-explicit-any
+  let content: any[] = [];
+  const sources = new Map<string, string>();
+  // La recherche web peut « mettre en pause » la réponse (stop_reason = pause_turn) : on relance alors.
+  for (let i = 0; i < 4; i++) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        max_tokens: 2000,
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
+        messages,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new UserError(data?.error?.message || `Erreur Claude (${res.status})`);
+    for (const block of data.content || []) {
+      if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
+        for (const r of block.content) if (r.url && sources.size < 5) sources.set(r.url, r.title || r.url);
+      }
+    }
+    content = data.content || [];
+    if (data.stop_reason !== 'pause_turn') break;
+    messages.push({ role: 'assistant', content });
+  }
+  // deno-lint-ignore no-explicit-any
+  const text = content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
+  return { wine: extractJson(text), sources: [...sources].map(([url, title]) => ({ url, title })) };
+}
+
+/* ---------------- Point d'entrée ---------------- */
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return json({ error: 'Méthode non autorisée' }, 405);
+
+  const forced = (Deno.env.get('LABEL_PROVIDER') || '').toLowerCase();
+  const hasGemini = !!Deno.env.get('GEMINI_API_KEY');
+  const hasClaude = !!Deno.env.get('ANTHROPIC_API_KEY');
+  const provider = forced === 'claude' || forced === 'gemini' ? forced : hasGemini ? 'gemini' : hasClaude ? 'claude' : '';
+  if (!provider || (provider === 'gemini' && !hasGemini) || (provider === 'claude' && !hasClaude)) {
+    return json({ error: 'Aucune clé de reconnaissance configurée : ajoutez le secret GEMINI_API_KEY dans Supabase (voir le guide).' }, 500);
+  }
+
+  let image: string, mediaType: string;
+  try {
+    const body = await req.json();
+    image = String(body.image || '');
+    mediaType = body.mediaType || 'image/jpeg';
+  } catch {
+    return json({ error: 'Requête invalide' }, 400);
+  }
+  if (!image || image.length > 6_000_000) return json({ error: 'Photo manquante ou trop lourde' }, 400);
+
+  try {
+    const { wine, sources } = provider === 'gemini' ? await withGemini(image, mediaType) : await withClaude(image, mediaType);
+    const toInt = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : (typeof v === 'string' && /^\d{4}$/.test(v) ? parseInt(v, 10) : null));
+    return json({
+      ...wine,
+      vintage: toInt(wine.vintage),
+      drink_from: toInt(wine.drink_from),
+      drink_until: toInt(wine.drink_until),
+      price_estimate: typeof wine.price_estimate === 'number' ? wine.price_estimate : null,
+      sources,
+      provider,
+    });
+  } catch (e) {
+    if (e instanceof UserError) return json({ error: e.message }, e.status);
+    return json({ error: 'Erreur inattendue : ' + (e as Error).message }, 500);
+  }
+});
