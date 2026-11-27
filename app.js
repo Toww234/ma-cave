@@ -1,7 +1,7 @@
 // Ma Cave — application principale
 import { createStore } from './store.js';
 import {
-  COLORS, TYPES, TEMPLATES, esc, renderPlan, slotLabel, slotsSummary, occupancy, isMulti, describeStorage, capacity,
+  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, occupancy, isMulti, describeStorage, capacity,
 } from './storages.js';
 
 const YEAR = new Date().getFullYear();
@@ -405,10 +405,14 @@ function renderForm() {
   const st = storageById(f.storage_id);
   const scan = f.analyzing
     ? `<div class="scan" aria-live="polite"><span class="scan-ico">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : ''}</span><span class="scan-text"><strong>Recherche du vin…</strong><span>Lecture de l’étiquette (quelques secondes)</span></span><span class="spinner" aria-hidden="true"></span></div>`
-    : `<label class="scan"><span class="scan-ico">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : I.camera}</span>
-        <span class="scan-text">${f.analyzed ? `<span class="ok">${I.check} Vin reconnu</span><strong>${esc(f.name || 'Étiquette lue')}</strong><span>Vérifiez les champs AUTO, puis enregistrez. Touchez pour reprendre la photo.</span>`
-          : `<strong>${f.photo ? 'Reprendre la photo' : 'Photographier l’étiquette'}</strong><span>Les infos et suggestions se remplissent toutes seules</span>`}</span>
-        <input type="file" accept="image/*" id="photoInput" aria-label="Photo de l’étiquette"></label>`;
+    : `<div class="scan-box">
+        <div class="scan"><span class="scan-ico">${f.photo ? `<img src="${esc(f.photo)}" alt="">` : I.camera}</span>
+        <span class="scan-text">${f.analyzed ? `<span class="ok">${I.check} Vin reconnu</span><strong>${esc(f.name || 'Étiquette lue')}</strong><span>Vérifiez les champs AUTO, puis enregistrez.</span>`
+          : `<strong>${f.photo ? 'Reprendre la photo' : 'Photo de l’étiquette'}</strong><span>Les infos et suggestions se remplissent toutes seules</span>`}</span></div>
+        <div class="scan-actions">
+          <label class="btn primary">${I.camera}Appareil photo<input class="photo-input" type="file" accept="image/*" capture="environment"></label>
+          <label class="btn">Galerie<input class="photo-input" type="file" accept="image/*"></label>
+        </div></div>`;
   const qtyPlaced = f.slots.length;
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1></div>
@@ -454,8 +458,9 @@ function renderForm() {
   </form>
   <div class="bottom-bar"><button class="btn primary" data-action="save-bottle" ${f.analyzing ? 'disabled' : ''}>${editing ? 'Enregistrer' : `Ajouter ${f.quantity > 1 ? f.quantity + ' bouteilles' : 'à la cave'}`}</button></div>`;
 
-  const pi = document.getElementById('photoInput');
-  if (pi) pi.onchange = (e) => { const file = e.target.files?.[0]; if (file) handlePhoto(file); };
+  for (const pi of document.querySelectorAll('.photo-input')) {
+    pi.onchange = (e) => { const file = e.target.files?.[0]; if (file) handlePhoto(file); };
+  }
 }
 
 function countMap(slots) {
@@ -611,7 +616,9 @@ function renderStorageEditor(id) {
     <fieldset class="field"><legend>Apparence</legend><div class="pills">
       <button type="button" class="chip" data-action="sc-style" data-v="cave" aria-pressed="${c.style !== 'portant'}">Cave sombre</button>
       <button type="button" class="chip" data-action="sc-style" data-v="portant" aria-pressed="${c.style === 'portant'}">Portant / étagère</button></div></fieldset>`;
-  if (f.type === 'losanges') dims = `<div class="grid-2">${num('rows', 'Rangées', 1, 10)}${num('perRow', 'Alvéoles par rangée', 1, 12)}</div>`;
+  if (f.type === 'losanges') dims = `<div class="field"><label for="sc-rowCounts">Alvéoles par rangée, de haut en bas</label>
+    <input class="input" id="sc-rowCounts" data-sc="rowCounts" inputmode="numeric" value="${esc(rowCounts(c).join(', '))}" placeholder="ex. 3, 2, 3">
+    <span class="muted small">Un nombre par rangée, séparés par des virgules. Ex. « 3, 2, 3 » = 3 en haut, 2 au milieu, 3 en bas.</span></div>`;
 
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1></div>
@@ -632,6 +639,11 @@ function clampConfig(f) {
   const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12] };
   for (const [k, [a, b]] of Object.entries(lim)) {
     if (k in f.config) f.config[k] = Math.min(b, Math.max(a, parseInt(f.config[k], 10) || a));
+  }
+  if (f.type === 'losanges') {
+    const raw = f.config.rowCounts;
+    const list = Array.isArray(raw) ? raw : String(raw ?? '').split(/[^0-9]+/).filter(Boolean);
+    f.config = { rowCounts: rowCounts({ rowCounts: list }) };
   }
 }
 

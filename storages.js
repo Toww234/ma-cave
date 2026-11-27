@@ -17,8 +17,8 @@ export const TYPES = {
   },
   losanges: {
     label: 'Casier en losanges',
-    desc: 'Casier accordéon en bois : alvéoles en quinconce.',
-    defaults: { rows: 2, perRow: 5 },
+    desc: 'Casier accordéon en bois : alvéoles en quinconce, nombre libre par rangée.',
+    defaults: { rowCounts: [3, 2, 3] },
   },
 };
 
@@ -26,7 +26,7 @@ export const TYPES = {
 export const TEMPLATES = [
   { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3 } },
   { name: 'Cave à vin', type: 'grille', config: { rows: 7, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' } },
-  { name: 'Casier bois', type: 'losanges', config: { rows: 2, perRow: 5 } },
+  { name: 'Casier bois', type: 'losanges', config: { rowCounts: [3, 2, 3] } },
   { name: 'Portant mural', type: 'grille', config: { rows: 3, cols: 3, style: 'portant', rowLabel: 'Rang', lastRowLabel: '' } },
 ];
 
@@ -41,6 +41,14 @@ export function esc(v) {
 function cfg(storage) {
   return { ...TYPES[storage.type]?.defaults, ...(storage.config || {}) };
 }
+
+/** Alvéoles par rangée d'un casier en losanges (ancien format rows × perRow accepté). */
+export function rowCounts(c) {
+  if (Array.isArray(c.rowCounts) && c.rowCounts.length) return c.rowCounts.map((n) => Math.max(1, Math.min(12, parseInt(n, 10) || 1))).slice(0, 10);
+  if (c.rows && c.perRow) return Array(+c.rows).fill(+c.perRow);
+  return [3, 2, 3];
+}
+const sum = (a) => a.reduce((x, y) => x + y, 0);
 
 function rowName(c, i) {
   const last = i === c.rows - 1 && c.lastRowLabel;
@@ -62,7 +70,7 @@ export function slotKeys(storage) {
   } else if (storage.type === 'grille') {
     for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) keys.push(`r${r + 1}-${k + 1}`);
   } else if (storage.type === 'losanges') {
-    for (let n = 1; n <= c.rows * c.perRow; n++) keys.push(`k${n}`);
+    for (let n = 1; n <= sum(rowCounts(c)); n++) keys.push(`k${n}`);
   }
   return keys;
 }
@@ -76,7 +84,7 @@ export function capacity(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return null;
   if (storage.type === 'grille') return c.rows * c.cols;
-  return c.rows * c.perRow;
+  return sum(rowCounts(c));
 }
 
 /** Libellé lisible d'un emplacement. */
@@ -181,11 +189,15 @@ export function renderPlan(storage, bottles, opts = {}) {
 
   if (storage.type === 'losanges') {
     let html = `<div class="losanges${small}">`;
-    for (let r = 0; r < c.rows; r++) {
-      html += `<div class="l-row${r % 2 ? ' offset' : ''}">`;
-      for (let i = 0; i < c.perRow; i++) html += `<span class="l-cell">${dot(`k${r * c.perRow + i + 1}`)}</span>`;
+    const counts = rowCounts(c);
+    let n = 0;
+    counts.forEach((count, r) => {
+      // Rangées de même taille qui se suivent : on décale une sur deux (quinconce).
+      const offset = r > 0 && count === counts[r - 1] && r % 2 ? ' offset' : '';
+      html += `<div class="l-row${offset}">`;
+      for (let i = 0; i < count; i++) html += `<span class="l-cell">${dot(`k${++n}`)}</span>`;
       html += '</div>';
-    }
+    });
     return html + '</div>';
   }
   return '';
@@ -195,6 +207,6 @@ export function describeStorage(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return `${c.rows * c.cols} cubes à croisillons`;
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
-  if (storage.type === 'losanges') return `${c.rows * c.perRow} alvéoles`;
+  if (storage.type === 'losanges') { const rc = rowCounts(c); return `${sum(rc)} alvéoles (${rc.join('-')})`; }
   return '';
 }
