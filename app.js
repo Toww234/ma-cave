@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.16.3 (28/11/2026)';
+const VERSION = '1.17.0 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -74,6 +74,38 @@ function confirmDialog({ title, text = '', ok = 'Confirmer', cancel = 'Annuler',
   });
 }
 
+/** Liste de choix aux couleurs de l'appli (remplace la liste du téléphone). Renvoie la valeur choisie, ou null. */
+function pickDialog({ title, options, current = '' }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-back picker-back';
+    const searchable = options.length > 8;
+    const rows = (q = '') => options
+      .filter((o) => !q || norm(o.label).includes(norm(q)))
+      .map((o) => `<button type="button" class="picker-row${String(o.value) === String(current) ? ' on' : ''}" data-v="${esc(o.value)}" role="option" aria-selected="${String(o.value) === String(current)}">
+        <span class="picker-label">${o.html || esc(o.label)}</span>
+        <svg class="picker-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></button>`).join('')
+      || '<p class="muted" style="margin:8px 4px">Aucun résultat</p>';
+    wrap.innerHTML = `<div class="modal picker" role="dialog" aria-modal="true" aria-labelledby="pkT">
+      <div class="picker-grab" aria-hidden="true"></div>
+      <h2 id="pkT">${esc(title)}</h2>
+      ${searchable ? `<label class="search picker-search">${I.search}<span class="sr-only">Rechercher</span><input type="search" placeholder="Rechercher…" autocomplete="off"></label>` : ''}
+      <div class="picker-list" role="listbox">${rows()}</div></div>`;
+    const onKey = (e) => { if (e.key === 'Escape') done(null); };
+    function done(v) { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(v); }
+    wrap.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const r = e.target.closest('.picker-row');
+      if (r) done(r.dataset.v); else if (e.target === wrap) done(null);
+    });
+    const input = wrap.querySelector('.picker-search input');
+    if (input) input.addEventListener('input', () => { wrap.querySelector('.picker-list').innerHTML = rows(input.value); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(wrap);
+    (wrap.querySelector('.picker-row.on') || wrap.querySelector('.picker-row'))?.focus();
+  });
+}
+
 function drinkStatus(b) {
   if (b.drink_until && b.drink_until < YEAR) return { key: 'past', label: 'À boire vite' };
   if (b.drink_until && b.drink_until <= YEAR + 1) return { key: 'soon', label: 'À boire bientôt' };
@@ -111,9 +143,9 @@ function getSort(view) {
 }
 function sortSelect(view) {
   const cur = getSort(view);
-  return `<label class="sort-select"><span class="sr-only">Trier</span>
+  return `<button type="button" class="sort-select" data-action="pick-sort" data-view="${view}" aria-label="Trier : ${SORTS[view][cur]}">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
-    <select id="sortSelect" data-view="${view}" aria-label="Trier">${Object.entries(SORTS[view]).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    <span>${SORTS[view][cur]}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
 }
 const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'fr');
 function sortBottles(list) {
@@ -371,10 +403,15 @@ function renderFilterSheet() {
   const a = S.adv;
   const n = total(filteredBottles({ ignoreTab: true }));
   // Une liste déroulante par filtre (valeurs présentes dans la cave)
-  const select = (title, key, values, all, fmt = (v) => v) => values.length ? `<div class="field"><label for="adv-${key}">${title}</label>
-    <select class="input" id="adv-${key}" data-adv="${key}">
-      <option value="">${all}</option>${values.map((v) => `<option value="${esc(v)}"${a[key][0] === String(v) ? ' selected' : ''}>${esc(fmt(v))}</option>`).join('')}
-    </select></div>` : '';
+  // Un champ par filtre : il ouvre une liste de choix aux couleurs de l'appli
+  S.advLists = {};
+  const select = (title, key, values, all, fmt = (v) => v) => {
+    if (!values.length) return '';
+    S.advLists[key] = { title, options: [{ value: '', label: all }, ...values.map((v) => ({ value: String(v), label: String(fmt(v)) }))] };
+    const cur = a[key][0];
+    return `<div class="field"><span class="label">${title}</span>
+      <button type="button" class="input picker-field${cur ? ' set' : ''}" data-action="pick-adv" data-k="${key}"><span>${esc(cur ? fmt(cur) : all)}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>`;
+  };
   const names = (getter) => facet(getter).map(([v]) => v).sort((x, y) => String(x).localeCompare(String(y), 'fr'));
   const vintages = facet((b) => [vintageKey(b)]).map(([v]) => v).sort((x, y) => (x === 'NM') - (y === 'NM') || String(y).localeCompare(String(x)));
   modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fTitle">
@@ -383,10 +420,10 @@ function renderFilterSheet() {
     ${select('Cépage', 'grapes', names(grapesOf), 'Tous les cépages')}
     ${select('Pays', 'countries', names((b) => [b.country]), 'Tous les pays')}
     ${select('Millésime', 'vintages', vintages, 'Tous les millésimes', (v) => (v === 'NM' ? 'Non millésimé' : v))}
-    <div class="field"><label for="adv-large">Format</label>
-      <select class="input" id="adv-large" data-adv-flag="large"><option value="">Tous les formats</option><option value="1"${a.large ? ' selected' : ''}>Bouteilles larges uniquement</option></select></div>
-    <div class="field"><label for="adv-gift">Provenance</label>
-      <select class="input" id="adv-gift" data-adv-flag="gift"><option value="">Toutes</option><option value="1"${a.gift ? ' selected' : ''}>Reçues en cadeau</option></select></div>
+    <div class="field"><span class="label">Format</span>
+      <button type="button" class="input picker-field${a.large ? ' set' : ''}" data-action="pick-flag" data-k="large"><span>${a.large ? 'Bouteilles larges uniquement' : 'Tous les formats'}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+    <div class="field"><span class="label">Provenance</span>
+      <button type="button" class="input picker-field${a.gift ? ' set' : ''}" data-action="pick-flag" data-k="gift"><span>${a.gift ? 'Reçues en cadeau' : 'Toutes'}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
     <button class="btn primary" data-action="modal-close">Voir ${n} bouteille${n > 1 ? 's' : ''}</button>
   </div></div>`;
 }
@@ -436,8 +473,8 @@ function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
   const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
   const starOptions = [['', 'Toutes les notes'], ['5', '★★★★★ 5'], ['4', '★★★★ 4 et +'], ['3', '★★★ 3 et +'], ['2', '★★ 2 et +'], ['1', '★ 1 et + (notés)']];
-  const starSelect = `<label class="note-select${S.stars ? ' active' : ''}"><span class="row-label">Note</span>
-    <select id="starsFilter" aria-label="Filtrer par note">${starOptions.map(([v, l]) => `<option value="${v}"${String(S.stars || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const starSelect = `<button type="button" class="note-select${S.stars ? ' active' : ''}" data-action="pick-stars" aria-label="Filtrer par note">
+    <span class="row-label">Note</span><span>${starOptions.find(([v]) => v === String(S.stars || ''))[1]}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
   // 1re ligne : types de vin (ou « Offertes ») ; 2e ligne : les notes
   const chips = S.view === 'tastings'
     ? `<button class="chip" data-action="gifts" aria-pressed="${S.gifts}">Offertes</button>`
@@ -1234,6 +1271,34 @@ const actions = {
     location.reload();
   },
   'more-filters': () => renderFilterSheet(),
+  'pick-adv': async (el) => {
+    const k = el.dataset.k, l = S.advLists[k];
+    const v = await pickDialog({ title: l.title, options: l.options, current: S.adv[k][0] || '' });
+    if (v === null) return;
+    S.adv[k] = v ? [v] : []; S.slotFilter = null; renderFilterSheet();
+  },
+  'pick-flag': async (el) => {
+    const k = el.dataset.k;
+    const opts = k === 'large' ? [{ value: '', label: 'Tous les formats' }, { value: '1', label: 'Bouteilles larges uniquement' }]
+      : [{ value: '', label: 'Toutes' }, { value: '1', label: 'Reçues en cadeau' }];
+    const v = await pickDialog({ title: k === 'large' ? 'Format' : 'Provenance', options: opts, current: S.adv[k] ? '1' : '' });
+    if (v === null) return;
+    S.adv[k] = !!v; renderFilterSheet();
+  },
+  'pick-stars': async () => {
+    const opts = [['', 'Toutes les notes'], ['5', '5 étoiles'], ['4', '4 étoiles et +'], ['3', '3 étoiles et +'], ['2', '2 étoiles et +'], ['1', '1 étoile et + (vins notés)']]
+      .map(([value, label]) => ({ value, label, html: value ? `<span class="stars-txt">${starsText(+value)}</span> ${esc(label)}` : esc(label) }));
+    const v = await pickDialog({ title: 'Filtrer par note', options: opts, current: String(S.stars || '') });
+    if (v === null) return;
+    S.stars = +v || null; S.slotFilter = null; renderHome();
+  },
+  'pick-sort': async (el) => {
+    const view = el.dataset.view;
+    const v = await pickDialog({ title: 'Trier par', options: Object.entries(SORTS[view]).map(([value, label]) => ({ value, label })), current: getSort(view) });
+    if (v === null) return;
+    try { localStorage.setItem('ma-cave-sort-' + view, v); } catch { /* ignore */ }
+    renderHome();
+  },
   'adv-toggle': (el) => {
     const k = el.dataset.k, v = el.dataset.v, list = S.adv[k];
     S.adv[k] = list.includes(v) ? list.filter((x) => x !== v) : [...list, v];

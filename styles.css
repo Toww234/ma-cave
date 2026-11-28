@@ -435,3 +435,25 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .tabs { gap: 4px; padding: 6px 12px 0; }
 .tab { height: 44px; padding: 0 14px; border-radius: 12px 12px 0 0; border: 0; border-bottom: 3px solid transparent; color: var(--muted); }
 .tab[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; border-bottom: 3px solid var(--accent); }
+
+/* Listes de choix aux couleurs de l'appli */
+.picker-back { z-index: 80; animation: dlgFade .15s ease-out; }
+.modal.picker { gap: 10px; padding-top: 10px; max-height: 80vh; }
+.picker-grab { width: 40px; height: 5px; border-radius: 3px; background: #D8D0C8; align-self: center; }
+.picker h2 { font-size: 19px; margin: 2px 0 4px; }
+.picker-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding-bottom: 4px; }
+.picker-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 0 16px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--card); font-size: 16px; text-align: left; color: var(--ink); }
+.picker-row .picker-check { color: var(--accent); opacity: 0; flex-shrink: 0; }
+.picker-row.on { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 600; color: var(--accent); }
+.picker-row.on .picker-check { opacity: 1; }
+.picker-row:active { background: var(--soft); }
+.picker-search { height: 44px; }
+.picker-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; cursor: pointer; }
+.picker-field span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-field.set { border: 2px solid var(--accent); color: var(--accent); font-weight: 600; background: var(--accent-soft); }
+.chev { flex-shrink: 0; opacity: .7; }
+button.note-select { font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); cursor: pointer; padding: 0 12px 0 14px; gap: 8px; }
+button.note-select.active { color: #fff; }
+button.sort-select { font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; padding: 0 10px; gap: 6px; }
+button.sort-select span { white-space: nowrap; }
