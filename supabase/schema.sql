@@ -37,6 +37,7 @@ create table if not exists public.bottles (
   region text,
   country text,
   color text not null default 'rouge' check (color in ('rouge', 'blanc', 'rose', 'bulles', 'autre')),
+  format text not null default 'standard' check (format in ('standard', 'large')),
   vintage int,
   grapes text,
   quantity int not null default 1 check (quantity >= 0),
@@ -136,6 +137,9 @@ revoke all on function public.create_cave(text) from public, anon;
 revoke all on function public.join_cave(text) from public, anon;
 grant execute on function public.create_cave(text) to authenticated;
 grant execute on function public.join_cave(text) to authenticated;
+
+-- Mise à jour d'une base existante : colonne « format » (normale / large)
+alter table public.bottles add column if not exists format text not null default 'standard';
 
 -- Droits d'accès des comptes connectés (les nouveaux projets Supabase ne les donnent plus automatiquement).
 -- La sécurité ligne par ligne (RLS) ci-dessus limite toujours chacun à SA cave.
