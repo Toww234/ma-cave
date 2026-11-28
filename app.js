@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.10.1 (28/11/2026)';
+const VERSION = '1.11.0 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -889,7 +889,7 @@ function renderSettings() {
       ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
     </section>
 
-    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Journal des modifications (qui a fait quoi) et dégustations</span></span>›</a>
+    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Qui a créé, modifié, supprimé, bu ou offert quoi</span></span>›</a>
     <button class="btn" data-action="export">Télécharger une sauvegarde</button>
     <section class="card" style="align-items:center;text-align:center">
       <p style="margin:0"><strong>Version ${VERSION}</strong></p>
@@ -1034,25 +1034,39 @@ function renderHistory() {
     : '<p class="empty">Rien pour l’instant. Sur la fiche d’une bouteille, touchez « Bue ou offerte ».</p>';
   const VERBS = {
     bottle: { create: 'a ajouté', update: 'a modifié', delete: 'a supprimé', drink: 'a bu', gift: 'a offert' },
-    tasting: { update: 'a modifié la dégustation de', delete: 'a supprimé la dégustation de' },
     storage: { create: 'a créé le rangement', update: 'a modifié le rangement', delete: 'a supprimé le rangement' },
+    tasting: { update: 'a modifié la dégustation de', delete: 'a supprimé la dégustation de' },
+    cave: { create: 'a créé la cave' },
   };
-  const ICON = { create: '＋', update: '✎', delete: '✕', drink: '🍷', gift: '🎁' };
+  const ICON = { create: '＋', update: '✎', delete: '✕', drink: '🍷', gift: '🎁', join: '👋' };
+  const sentence = (a, who) => {
+    const me = who === 'Vous';
+    const conj = (txt) => (me ? txt.replace(/^a /, 'avez ') : txt); // « Vous avez… » / « Bob a… »
+    const label = `<strong>${esc(a.label || '')}</strong>`;
+    const selfEvent = a.user_id && a.user_id === a.entity_id;
+    if (a.entity === 'user') {
+      if (a.action === 'join') return selfEvent && me ? 'Vous avez rejoint la cave' : `${label} a rejoint la cave`;
+      if (a.action === 'delete') return a.details === 'a quitté la cave' ? (me ? 'Vous avez quitté la cave' : `${label} a quitté la cave`) : `${who} ${conj('a retiré')} ${label} de la cave`;
+      if (a.details === 'mot de passe' && selfEvent) return me ? 'Vous avez changé votre mot de passe' : `${who} a changé son mot de passe`;
+      return `${who} ${conj('a modifié')} l’utilisateur ${label}`;
+    }
+    return `${who} ${conj((VERBS[a.entity] || VERBS.bottle)[a.action] || a.action)} ${label}`;
+  };
+  const hideDetails = (a) => a.entity === 'user' && (a.action === 'join' ? false : a.details === 'a quitté la cave' || (a.details === 'mot de passe' && a.user_id === a.entity_id));
   const acts = (S.activity || []).length ? S.activity.map((a) => {
     const who = a.user_id === S.user?.id ? 'Vous' : esc(a.actor_name || nameOf(a.user_id) || 'Quelqu’un');
-    const verb = (VERBS[a.entity] || VERBS.bottle)[a.action] || a.action;
+    const details = a.entity === 'user' && a.action === 'join' ? `Accès : ${a.details || ''}` : a.details;
     return `<div class="list-item act-${esc(a.action)}"><span class="act-ico" aria-hidden="true">${ICON[a.action] || '•'}</span><span class="grow">
-      <span>${who} ${verb} <strong>${esc(a.label || '')}</strong></span>
-      ${a.details ? `<br><span class="small">${esc(a.details)}</span>` : ''}
+      <span>${sentence(a, who)}</span>
+      ${details && !hideDetails(a) ? `<br><span class="small">${esc(details)}</span>` : ''}
       <br><span class="muted small">${fmt(a.at)}</span></span></div>`;
   }).join('') : `<p class="empty">${S.store.mode === 'demo' ? 'Le journal des modifications est disponible dans la version partagée.' : 'Aucune modification enregistrée pour l’instant.'}</p>`;
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
-  <nav class="tabs" aria-label="Historique">
-    <button class="tab" data-action="hist-tab" data-v="drinks" aria-pressed="${tab === 'drinks'}">Dégustations</button>
-    <button class="tab" data-action="hist-tab" data-v="activity" aria-pressed="${tab === 'activity'}">Modifications</button>
-  </nav>
-  <div class="page" style="padding-top:16px">${tab === 'drinks' ? drinks : acts}</div>`;
+  <div class="page" style="padding-top:8px">
+    <p class="muted small" style="margin:0">Tout ce qui a été créé, modifié, supprimé, bu ou offert, et les changements d’utilisateurs, du plus récent au plus ancien. Les dégustations et leurs notes sont dans l’onglet « Dégustations » de l’accueil.</p>
+    ${acts}
+  </div>`;
 }
 
 /* ------------------------------------------------------------------ */

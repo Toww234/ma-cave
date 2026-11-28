@@ -182,6 +182,7 @@ class SupabaseStore {
     if (isMe) {
       const { error } = await this.sb.auth.updateUser({ password });
       if (error) throw new Error(frError(error.message));
+      await this.sb.rpc('log_own_password', { p_cave: this.cave.id }); // trace dans l'historique (sans bloquer si absent)
       return;
     }
     await this.manageUsers({ action: 'set_password', user_id: userId, password });
