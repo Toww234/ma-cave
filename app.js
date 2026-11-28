@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.10.0 (28/11/2026)';
+const VERSION = '1.10.1 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -327,13 +327,13 @@ function renderHome() {
 function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
   const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
-  const starChips = [1, 2, 3, 4, 5].map((n) => `<button class="chip star-chip" data-action="stars" data-v="${n}" aria-pressed="${S.stars === n}" aria-label="${n} étoile${n > 1 ? 's' : ''}">${n} ★</button>`).join('');
+  const starChips = [1, 2, 3, 4, 5].map((n) => `<button class="chip star-chip small-chip" data-action="stars" data-v="${n}" aria-pressed="${S.stars === n}" aria-label="${n} étoile${n > 1 ? 's' : ''}">${n} ★</button>`).join('');
+  // 1re ligne : types de vin (ou « Offertes ») ; 2e ligne : les notes
   const chips = S.view === 'tastings'
-    ? starChips + `<button class="chip" data-action="gifts" aria-pressed="${S.gifts}">Offertes</button>`
+    ? `<button class="chip" data-action="gifts" aria-pressed="${S.gifts}">Offertes</button>`
     : Object.entries(COLORS).map(([k, label]) =>
       `<button class="chip" data-action="color" data-v="${k}" aria-pressed="${S.color === k}">${colorDot(k)}${label}</button>`).join('')
-      + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`
-      + starChips;
+      + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`;
   const nTastings = S.history.length;
   const tabs = [{ id: 'all', label: 'Toutes', n: total(S.bottles) },
     ...S.storages.map((s) => ({ id: s.id, label: s.name, n: total(S.bottles.filter((b) => b.storage_id === s.id)) })),
@@ -352,7 +352,10 @@ function renderHomeInner() {
     </div>
     <label class="search">${I.search}<span class="sr-only">Rechercher</span>
       <input id="search" type="search" value="${esc(S.q)}" placeholder="${S.view === 'tastings' ? 'Vin, commentaire, personne…' : 'Nom, domaine, appellation, millésime…'}" autocomplete="off"></label>
-    <div class="scroll-x" role="group" aria-label="Filtres">${chips}</div>
+    <div class="filter-rows">
+      <div class="scroll-x" role="group" aria-label="${S.view === 'tastings' ? 'Filtres' : 'Type de vin'}">${chips}</div>
+      <div class="scroll-x stars-row" role="group" aria-label="Note"><span class="row-label">Note</span>${starChips}</div>
+    </div>
   </header>
   ${S.view === 'cave' ? `<nav class="tabs" aria-label="Rangements">${tabs}</nav>` : ''}
   <div class="page" id="homeBody" style="padding-top:16px">${homeBody()}</div>
