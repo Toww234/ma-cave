@@ -413,3 +413,8 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .cubes .cube .tri.sel { stroke: #4CC07A; stroke-width: 2; }
 .bslot.hit { box-shadow: 0 0 0 3px #F7F4F0, 0 0 0 5px #6B6267 !important; }
 .l-cell .bslot.hit { box-shadow: 0 0 0 2px #F7F4F0, 0 0 0 4px #6B6267 !important; }
+
+/* Remplissage des rangements : du vert (vide) au rouge (plein) */
+.fill-bar { display: block; height: 6px; border-radius: 3px; background: #EFEAE4; margin-top: 8px; overflow: hidden; }
+.fill-bar span { display: block; height: 100%; border-radius: 3px; }
+.fill-count { text-align: right; flex-shrink: 0; font-family: Outfit, sans-serif; line-height: 1.2; }

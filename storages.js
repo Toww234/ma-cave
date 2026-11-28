@@ -95,7 +95,7 @@ export function isMulti(storage) {
 
 export function capacity(storage) {
   const c = cfg(storage);
-  if (storage.type === 'cubes') return null;
+  if (storage.type === 'cubes') return c.rows * c.cols * 4 * (parseInt(c.zoneMax, 10) || 3); // en bouteilles normales
   if (storage.type === 'grille') return c.rows * c.cols;
   return sum(rowCounts(c)) + topSlots(c);
 }
@@ -291,4 +291,25 @@ export function describeStorage(storage) {
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
   if (storage.type === 'losanges') { const rc = rowCounts(c); const t = topSlots(c); return `${sum(rc)} alvéoles (${rc.join('-')})${t ? ` + ${t} dessus` : ''}`; }
   return '';
+}
+
+/** Remplissage d'un rangement : { used, cap, ratio } (bouteilles placées / places). Une bouteille large compte 1,5 dans un cube. */
+export function fillInfo(storage, bottles) {
+  const cap = capacity(storage) || 0;
+  const valid = new Set(slotKeys(storage));
+  let units = 0, count = 0;
+  for (const b of bottles) {
+    if (b.storage_id !== storage.id) continue;
+    for (const k of b.slots || []) {
+      if (!valid.has(k)) continue;
+      count += 1;
+      units += storage.type === 'cubes' ? bottleUnits(b) / 2 : 1;
+    }
+  }
+  return { used: count, cap, ratio: cap ? Math.min(1, units / cap) : 0 };
+}
+
+/** Couleur du vert (vide) au rouge (plein). */
+export function fillColor(ratio) {
+  return `hsl(${Math.round(120 * (1 - ratio))}, 62%, 42%)`;
 }

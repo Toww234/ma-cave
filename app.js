@@ -2,11 +2,11 @@
 import { createStore } from './store.js';
 import { REGIONS, GRAPES } from './lists.js';
 import {
-  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, isMulti, describeStorage, capacity,
+  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.14.5 (28/11/2026)';
+const VERSION = '1.15.1 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -922,9 +922,15 @@ function renderSettings() {
 
     <section class="card"><div class="row-between"><h2>Rangements</h2>${isAdmin() ? '<a class="link-btn" href="#/storage/new">+ Ajouter</a>' : ''}</div>
       <div class="list-plain">${S.storages.map((s) => {
-        const inner = `<span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span></span>
-        <span class="muted small">${total(S.bottles.filter((b) => b.storage_id === s.id))}${capacity(s) ? '/' + capacity(s) : ''}</span>`;
-        return isAdmin() ? `<a class="list-item" href="#/storage/${esc(s.id)}" style="text-decoration:none">${inner}</a>` : `<div class="list-item">${inner}</div>`;
+        const f = fillInfo(s, S.bottles);
+        const col = fillColor(f.ratio);
+        const pct = Math.round(f.ratio * 100);
+        const inner = `<span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span>
+          <span class="fill-bar" aria-hidden="true"><span style="width:${Math.max(pct, f.used ? 3 : 0)}%;background:${col}"></span></span></span>
+        <span class="fill-count"><strong>${f.used}/${f.cap}</strong><br><span class="muted small">${pct} %</span></span>`;
+        const style = 'style="text-decoration:none"';
+        const label = `aria-label="${esc(s.name)} : ${f.used} bouteilles sur ${f.cap} places, rempli à ${pct} %"`;
+        return isAdmin() ? `<a class="list-item" href="#/storage/${esc(s.id)}" ${style} ${label}>${inner}</a>` : `<div class="list-item" ${style} ${label}>${inner}</div>`;
       }).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
       ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
     </section>
