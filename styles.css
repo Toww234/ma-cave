@@ -405,3 +405,11 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .cubes.small .pyr.k3 .bdot.lg { width: 17px; height: 17px; }
 .cubes.small .pyr, .cubes.small .pyr-row { gap: 2px; }
 @media (min-width: 480px) { .cubes .pyr.k1 .bdot.lg, .cubes .pyr.k2 .bdot.lg { width: 32px; height: 32px; } }
+
+/* Contours plus fins, et surbrillance neutre (le rose pouvait faire penser au rosé) */
+.cubes .cube .tri { stroke-width: 1.6; }
+.cubes .cube .tri.full { stroke: #E0A030; }
+.cubes .cube .tri.hit { fill: rgba(255, 255, 255, .22); stroke: rgba(255, 255, 255, .9); }
+.cubes .cube .tri.sel { stroke: #4CC07A; stroke-width: 2; }
+.bslot.hit { box-shadow: 0 0 0 3px #F7F4F0, 0 0 0 5px #6B6267 !important; }
+.l-cell .bslot.hit { box-shadow: 0 0 0 2px #F7F4F0, 0 0 0 4px #6B6267 !important; }

@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.14.4 (28/11/2026)';
+const VERSION = '1.14.5 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -443,7 +443,7 @@ function homeBody() {
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
       ${renderPlan(st, S.bottles, { hits, interactive: true })}
       <div class="legend">${Object.entries(COLORS).map(([k, l]) => `<span>${colorDot(k)}${l}</span>`).join('')}</div>
-      <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En bordeaux : ce qui correspond à votre recherche.' : ''}</p></section>`;
+      <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En surbrillance : ce qui correspond à votre recherche.' : ''}</p></section>`;
   }
   if (S.slotFilter && st) {
     html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
