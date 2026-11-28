@@ -26,6 +26,7 @@ Tous les comptes sont **à ton nom** : l'appli et vos données t'appartiennent.
 | `supabase/functions/analyze-label/index.ts` | la lecture d'étiquette (étape 4) |
 | `supabase/functions/manage-users/index.ts` | la gestion des utilisateurs (étape 4c) |
 | `supabase/migration-utilisateurs.sql` | mise à jour d'une base déjà créée : utilisateurs, droits, journal (étape 4c) |
+| `supabase/migration-degustations.sql` | mise à jour d'une base déjà créée : dégustations modifiables, bouteilles offertes |
 | `GUIDE.md` | ce guide |
 
 ---
@@ -157,9 +158,11 @@ Les deux téléphones voient maintenant la même cave. Un ajout ou une bouteille
 ## Au quotidien
 
 - **Retrouver une bouteille** : tape dans la recherche (nom, domaine, appellation, millésime, région, cépage, accord) ou utilise les filtres. Dans l'onglet d'un rangement, les emplacements trouvés s'allument en bordeaux. Touche un emplacement pour voir ce qu'il contient.
-- **Ajouter** : bouton **Ajouter**, puis **Photographier l'étiquette**. Vérifie les champs **AUTO**, choisis le rangement et touche les places sur le plan. Dans le meuble à cubes, touche un triangle autant de fois qu'il contient de bouteilles.
-- **Boire** : sur la fiche, **On l'a bue**. Tu peux ajouter une note et un commentaire. Le stock baisse et la bouteille passe dans l'**Historique**.
+- **Ajouter** : bouton **Ajouter**, puis **Appareil photo** (ou **Galerie**). Vérifie les champs **AUTO**, choisis le rangement et touche les places sur le plan. Dans le meuble à cubes, touche un triangle autant de fois qu'il contient de bouteilles.
+- **Boire** : sur la fiche, **Bue ou offerte** › **On l'a bue**. Tu peux ajouter une note sur 5 et un commentaire. Le stock baisse, et la dégustation apparaît dans l'onglet **Dégustations** de l'accueil.
 - **Déplacer** : sur la fiche, **Déplacer**, puis choisis les nouvelles places.
+- **Dégustations** : en haut de l'accueil, bascule entre **La cave** et **Dégustations**. On y retrouve toutes les bouteilles bues ou offertes, avec leur note. Les filtres **1 ★ à 5 ★** marchent dans les deux vues (dans « La cave », sur la note moyenne de chaque vin). Touche une dégustation pour la modifier ou la supprimer : chacun peut modifier les siennes, un administrateur toutes.
+- **Offrir une bouteille** : sur la fiche, **Bue ou offerte**, puis **Offerte** et, si tu veux, à qui. Pour une bouteille **reçue** en cadeau, remplis « Reçue en cadeau de » dans sa fiche.
 - **À boire bientôt** : ce filtre regroupe les bouteilles dont la période idéale se termine cette année ou l'an prochain.
 - **Sauvegarde** : **Réglages › Télécharger une sauvegarde**, de temps en temps (par exemple chaque trimestre).
 

@@ -301,3 +301,16 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .btn.danger-fill { background: #B3261E; border-color: #B3261E; color: #fff; }
 @keyframes dlgFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dlg-back { animation: none; } }
+
+/* Choix Cave / Dégustations, et Bue / Offerte */
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; background: #EAE3DB; border-radius: 14px; }
+.segmented button { height: 42px; border: 0; border-radius: 11px; background: transparent; font-size: 15px; font-weight: 600; color: var(--muted); }
+.segmented button[aria-pressed="true"] { background: var(--card); color: var(--accent); box-shadow: 0 1px 4px rgba(31,26,28,.12); }
+.segmented small { font-weight: 500; opacity: .75; margin-left: 2px; }
+.star-chip[aria-pressed="false"] { color: #9A6A00; }
+.stars-txt { color: #E0A030; letter-spacing: 1px; font-size: 15px; }
+.pill.rating { background: #FCEFD2; color: #7A4A00; font-weight: 600; }
+.pill.rating small { font-weight: 500; }
+.pill.gift { background: #E6EEF7; color: var(--auto-ink); font-weight: 600; }
+button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.bottle .comment { color: #4A4246; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

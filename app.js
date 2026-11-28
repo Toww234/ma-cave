@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.9.0 (28/11/2026)';
+const VERSION = '1.10.0 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -15,7 +15,7 @@ const modalRoot = document.getElementById('modal');
 const S = {
   store: null, user: null, cave: null,
   storages: [], bottles: [], history: [],
-  q: '', color: null, soon: false, tab: 'all', slotFilter: null,
+  q: '', color: null, soon: false, stars: null, gifts: false, view: 'cave', tab: 'all', slotFilter: null,
   form: null, sform: null, drink: null, loginMode: 'in',
 };
 
@@ -41,7 +41,7 @@ const I = {
 /* Utilitaires                                                          */
 /* ------------------------------------------------------------------ */
 const storageById = (id) => S.storages.find((s) => s.id === id);
-const bottleById = (id) => S.bottles.find((b) => b.id === id);
+const bottleById = (id) => (S.allBottles || S.bottles).find((b) => b.id === id);
 const total = (list) => list.reduce((n, b) => n + (b.quantity || 0), 0);
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
 
@@ -122,10 +122,12 @@ function windowText(from, until) {
 }
 
 async function loadData() {
-  const [storages, bottles, members] = await Promise.all([
-    S.store.listStorages(), S.store.listBottles(), S.store.listMembers().catch(() => null),
+  const [storages, bottles, members, history] = await Promise.all([
+    S.store.listStorages(), S.store.listBottles(), S.store.listMembers().catch(() => null), S.store.listHistory().catch(() => []),
   ]);
-  S.storages = storages; S.bottles = bottles.filter((b) => (b.quantity || 0) > 0);
+  S.storages = storages; S.allBottles = bottles; S.bottles = bottles.filter((b) => (b.quantity || 0) > 0);
+  S.history = history || [];
+  computeRatings();
   if (members) { S.members = members; S.myRole = members.find((m) => m.user_id === S.user?.id || S.store.mode === 'demo')?.role || 'reader'; }
   else { S.members = []; S.myRole = 'admin'; } // base pas encore mise à jour : comportement d'avant
 }
@@ -147,6 +149,27 @@ function byLine(createdBy, createdAt, updatedBy, updatedAt, verbCreate = 'Ajout�
   return parts.join(' · ');
 }
 function denied(msg = 'Votre compte est en lecture seule.') { toast(msg); go('#/'); }
+
+/* ---------- Dégustations et notes ---------- */
+function tastingBottleId(h) {
+  if (h.bottle_id) return h.bottle_id;
+  const b = (S.allBottles || []).find((x) => x.name === h.name && (x.vintage ?? null) === (h.vintage ?? null));
+  return b?.id || null;
+}
+function computeRatings() {
+  S.ratings = new Map();
+  for (const h of S.history) {
+    if (!h.rating || h.kind === 'gift') continue;
+    const id = tastingBottleId(h);
+    if (!id) continue;
+    const r = S.ratings.get(id) || { sum: 0, n: 0 };
+    r.sum += h.rating; r.n += 1; S.ratings.set(id, r);
+  }
+}
+const ratingOf = (b) => { const r = S.ratings?.get(b.id); return r ? { avg: r.sum / r.n, n: r.n } : null; };
+const fmtAvg = (x) => (Math.round(x * 10) / 10).toLocaleString('fr-FR');
+const starsText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+const canEditTasting = (h) => isAdmin() || (canWrite() && h.by_user === S.user?.id);
 
 /* ------------------------------------------------------------------ */
 /* Routeur                                                              */
@@ -191,7 +214,7 @@ async function route() {
     case 'edit': { if (!canWrite()) return denied(); const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); S.formSnap = snapForm(S.form); return renderForm(); }
     case 'settings': return renderSettings();
     case 'storage': if (!isAdmin()) return denied('Seuls les administrateurs modifient les rangements.'); return renderStorageEditor(id);
-    case 'history': [S.history, S.activity] = await Promise.all([S.store.listHistory(), S.store.listActivity().catch(() => [])]); return renderHistory();
+    case 'history': [S.history, S.activity] = await Promise.all([S.store.listHistory(), S.store.listActivity().catch(() => [])]); computeRatings(); return renderHistory();
     default: return renderHome();
   }
 }
@@ -276,6 +299,7 @@ function filteredBottles({ ignoreTab = false } = {}) {
     if (!matchesQuery(b, S.q)) return false;
     if (S.color && b.color !== S.color) return false;
     if (S.soon) { const st = drinkStatus(b); if (!st || st.key === 'wait') return false; }
+    if (S.stars) { const r = ratingOf(b); if (!r || Math.round(r.avg) !== S.stars) return false; }
     if (!ignoreTab) {
       if (S.tab === 'none' && storageById(b.storage_id)) return false;
       if (S.tab !== 'all' && S.tab !== 'none' && b.storage_id !== S.tab) return false;
@@ -293,17 +317,24 @@ function renderHome() {
     y: document.querySelector('.home-head') ? window.scrollY : null,
   };
   renderHomeInner();
-  if (keep.chips != null) document.querySelector('.home-head .scroll-x').scrollLeft = keep.chips;
-  if (keep.tabs != null) document.querySelector('nav.tabs').scrollLeft = keep.tabs;
+  const chipsEl = document.querySelector('.home-head .scroll-x'), tabsEl = document.querySelector('nav.tabs');
+  if (keep.chips != null && chipsEl && !S.resetChips) chipsEl.scrollLeft = keep.chips;
+  S.resetChips = false;
+  if (keep.tabs != null && tabsEl) tabsEl.scrollLeft = keep.tabs;
   if (keep.y != null) window.scrollTo(0, keep.y);
 }
 
 function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
   const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
-  const chips = Object.entries(COLORS).map(([k, label]) =>
-    `<button class="chip" data-action="color" data-v="${k}" aria-pressed="${S.color === k}">${colorDot(k)}${label}</button>`).join('')
-    + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`;
+  const starChips = [1, 2, 3, 4, 5].map((n) => `<button class="chip star-chip" data-action="stars" data-v="${n}" aria-pressed="${S.stars === n}" aria-label="${n} étoile${n > 1 ? 's' : ''}">${n} ★</button>`).join('');
+  const chips = S.view === 'tastings'
+    ? starChips + `<button class="chip" data-action="gifts" aria-pressed="${S.gifts}">Offertes</button>`
+    : Object.entries(COLORS).map(([k, label]) =>
+      `<button class="chip" data-action="color" data-v="${k}" aria-pressed="${S.color === k}">${colorDot(k)}${label}</button>`).join('')
+      + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`
+      + starChips;
+  const nTastings = S.history.length;
   const tabs = [{ id: 'all', label: 'Toutes', n: total(S.bottles) },
     ...S.storages.map((s) => ({ id: s.id, label: s.name, n: total(S.bottles.filter((b) => b.storage_id === s.id)) })),
     ...(unplaced.length ? [{ id: 'none', label: 'Non rangées', n: total(unplaced) }] : [])]
@@ -315,21 +346,55 @@ function renderHomeInner() {
       <div><p class="sub">${total(S.bottles)} bouteille${total(S.bottles) > 1 ? 's' : ''} · ${S.storages.length} rangement${S.storages.length > 1 ? 's' : ''}</p><h1>${esc(S.cave.name)}</h1></div>
       <a class="icon-btn" href="#/settings" aria-label="Réglages, rangements et historique">${I.gear}</a>
     </div>
-    <label class="search">${I.search}<span class="sr-only">Rechercher une bouteille</span>
-      <input id="search" type="search" value="${esc(S.q)}" placeholder="Nom, domaine, appellation, millésime…" autocomplete="off"></label>
+    <div class="segmented" role="group" aria-label="Affichage">
+      <button data-action="view" data-v="cave" aria-pressed="${S.view === 'cave'}">La cave <small>${total(S.bottles)}</small></button>
+      <button data-action="view" data-v="tastings" aria-pressed="${S.view === 'tastings'}">Dégustations <small>${nTastings}</small></button>
+    </div>
+    <label class="search">${I.search}<span class="sr-only">Rechercher</span>
+      <input id="search" type="search" value="${esc(S.q)}" placeholder="${S.view === 'tastings' ? 'Vin, commentaire, personne…' : 'Nom, domaine, appellation, millésime…'}" autocomplete="off"></label>
     <div class="scroll-x" role="group" aria-label="Filtres">${chips}</div>
   </header>
-  <nav class="tabs" aria-label="Rangements">${tabs}</nav>
+  ${S.view === 'cave' ? `<nav class="tabs" aria-label="Rangements">${tabs}</nav>` : ''}
   <div class="page" id="homeBody" style="padding-top:16px">${homeBody()}</div>
-  ${canWrite() ? `<a class="fab" href="#/add">${I.plus}Ajouter</a>` : ''}`;
+  ${canWrite() && S.view === 'cave' ? `<a class="fab" href="#/add">${I.plus}Ajouter</a>` : ''}`;
+}
+
+function filteredTastings() {
+  return S.history.filter((h) => {
+    if (S.stars && h.rating !== S.stars) return false;
+    if (S.gifts && h.kind !== 'gift') return false;
+    if (S.q) {
+      const fake = { name: h.name, producer: h.appellation, notes: [h.comment, h.recipient, nameOf(h.by_user)].join(' '), vintage: h.vintage };
+      if (!matchesQuery(fake, S.q)) return false;
+    }
+    return true;
+  });
+}
+
+function tastingItem(h) {
+  const gift = h.kind === 'gift';
+  const when = new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return `<button type="button" class="bottle tasting" data-action="tasting-open" data-v="${esc(h.id)}">${colorDot(h.color, true)}
+    <span class="bottle-main"><span class="bottle-name">${esc(h.name)}${h.vintage ? ` <span class="muted">${esc(h.vintage)}</span>` : ''}</span>
+      ${gift ? `<span class="pills"><span class="pill gift">Offerte${h.recipient ? ' à ' + esc(h.recipient) : ''}</span></span>`
+        : h.rating ? `<span class="stars-txt" aria-label="${h.rating} sur 5">${starsText(h.rating)}</span>` : '<span class="muted small">Pas de note</span>'}
+      ${h.comment ? `<span class="small comment">${esc(h.comment)}</span>` : ''}
+      <span class="muted small">${when}${h.by_user ? ' · ' + esc(nameOf(h.by_user)) : ''}</span></span></button>`;
 }
 
 function homeBody() {
+  if (S.view === 'tastings') {
+    const list = filteredTastings();
+    const rated = list.filter((h) => h.rating && h.kind !== 'gift');
+    return `<div class="row-between"><h2 style="margin:0;font-size:16px">${list.length} dégustation${list.length > 1 ? 's' : ''}</h2>
+      ${rated.length ? `<span class="muted small">Moyenne ${fmtAvg(rated.reduce((n, h) => n + h.rating, 0) / rated.length)} ★</span>` : ''}</div>
+      ${list.map(tastingItem).join('') || `<p class="empty">${S.history.length ? 'Aucune dégustation ne correspond à ces filtres.' : 'Pas encore de dégustation. Sur la fiche d’une bouteille, touchez « Bue ou offerte ».'}</p>`}`;
+  }
   let html = '';
   const st = storageById(S.tab);
   const results = sortBottles(filteredBottles());
   if (st) {
-    const active = S.q || S.color || S.soon;
+    const active = S.q || S.color || S.soon || S.stars;
     const hits = new Set(active ? filteredBottles({ ignoreTab: true }).filter((b) => b.storage_id === st.id).flatMap((b) => b.slots || []) : []);
     if (S.slotFilter) hits.add(S.slotFilter);
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
@@ -360,7 +425,7 @@ function bottleItem(b) {
   return `<a class="bottle" href="#/b/${esc(b.id)}">${lead}
     <span class="bottle-main"><span class="bottle-name">${esc(b.name)}</span>
       ${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}
-      <span class="pills"><span class="pill">${esc(locationText(b))}</span>${status && status.key !== 'wait' ? `<span class="pill warn">${status.label}</span>` : ''}</span></span>
+      <span class="pills">${(() => { const r = ratingOf(b); return r ? `<span class="pill rating" aria-label="Note moyenne ${fmtAvg(r.avg)} sur 5">★ ${fmtAvg(r.avg)}${r.n > 1 ? ` <small>(${r.n})</small>` : ''}</span>` : ''; })()}<span class="pill">${esc(locationText(b))}</span>${status && status.key !== 'wait' ? `<span class="pill warn">${status.label}</span>` : ''}</span></span>
     <span class="bottle-side"><span class="bottle-year">${esc(b.vintage || 'NM')}</span><span class="muted small">×${b.quantity}</span></span></a>`;
 }
 
@@ -375,7 +440,11 @@ function renderBottle(id) {
   const facts = [
     ['Appellation', b.appellation], ['Domaine', b.producer], ['Région', [b.region, b.country].filter(Boolean).join(', ')],
     ['Cépages', b.grapes], ['Format', b.format === 'large' ? 'Large' : ''], ['Prix', b.price ? `${Number(b.price).toLocaleString('fr-FR')} €` : ''],
+    ['Reçue en cadeau de', b.gift_from],
   ].filter(([, v]) => v);
+  const rating = ratingOf(b);
+  const tastings = S.history.filter((h) => tastingBottleId(h) === b.id);
+  const empty = (b.quantity || 0) <= 0;
   const sugg = b.drink_from || b.drink_until || b.pairings?.length || b.serving_temp;
 
   app.innerHTML = `${demoBanner()}
@@ -388,10 +457,12 @@ function renderBottle(id) {
         <span class="color-tag">${colorDot(b.color)}${COLORS[b.color] || ''}</span>
         <h1>${esc(b.name)}</h1>
         <p class="muted" style="margin:0">${esc([b.producer, b.region].filter(Boolean).join(' · '))}</p>
-        <p class="display" style="margin:0;font-size:20px;font-weight:600">${esc(b.vintage || 'Non millésimé')} <span class="muted" style="font-family:Inter;font-weight:500">· ${b.quantity} bouteille${b.quantity > 1 ? 's' : ''}</span></p>
+        <p class="display" style="margin:0;font-size:20px;font-weight:600">${esc(b.vintage || 'Non millésimé')} <span class="muted" style="font-family:Inter;font-weight:500">· ${empty ? 'plus en stock' : `${b.quantity} bouteille${b.quantity > 1 ? 's' : ''}`}</span></p>
+        ${rating ? `<p style="margin:0"><span class="stars-txt">${starsText(Math.round(rating.avg))}</span> <span class="muted small">${fmtAvg(rating.avg)}/5 · ${rating.n} avis</span></p>` : ''}
       </div>
     </div>
-    ${status && status.key !== 'wait' ? `<div class="notice">${status.key === 'past' ? 'La période idéale est passée : à ouvrir sans tarder.' : 'C’est le bon moment pour l’ouvrir.'}</div>` : ''}
+    ${empty ? '<div class="notice info">Plus en stock : toutes les bouteilles ont été bues ou offertes. Pour en racheter, touchez « Modifier » et indiquez la nouvelle quantité.</div>' : ''}
+    ${!empty && status && status.key !== 'wait' ? `<div class="notice">${status.key === 'past' ? 'La période idéale est passée : à ouvrir sans tarder.' : 'C’est le bon moment pour l’ouvrir.'}</div>` : ''}
     ${sugg ? `<section class="card"><div class="row-between"><h2>Suggestions</h2><span class="pill auto">AUTO</span></div>${suggestionRows(b)}</section>` : ''}
     <section class="card">
       <div class="row-between"><h2>Où est-elle ?</h2><span class="muted small">${esc(st?.name || 'Non rangée')}</span></div>
@@ -400,6 +471,8 @@ function renderBottle(id) {
         ${(b.quantity || 0) > (b.slots?.length || 0) && b.slots?.length ? `<p class="muted small" style="margin:0">${b.quantity - b.slots.length} non placée(s) sur le plan</p>` : ''}
         ${renderPlan(st, S.bottles, { hits: new Set(b.slots || []), small: true })}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
     </section>
+    ${tastings.length ? `<section class="card"><div class="row-between"><h2>Avis et dégustations</h2><span class="muted small">${tastings.length}</span></div>
+      <div class="list-plain">${tastings.map(tastingItem).join('')}</div></section>` : ''}
     ${facts.length ? `<section class="card" style="padding:4px 14px"><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>` : ''}
     ${b.notes ? `<section class="card"><h2>Notes</h2><p style="margin:0;white-space:pre-line">${esc(b.notes)}</p></section>` : ''}
     ${b.sources?.length ? `<section class="card sources"><h2>Sources des infos</h2>${b.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</section>` : ''}
@@ -407,8 +480,9 @@ function renderBottle(id) {
     ${canWrite() ? `<button class="btn danger" data-action="delete-bottle" data-id="${esc(b.id)}">Supprimer cette fiche</button>` : ''}
   </div>
   ${canWrite() ? `<div class="bottom-bar">
-    <a class="btn" href="#/edit/${esc(b.id)}">Déplacer</a>
-    <button class="btn primary" data-action="drink-open" data-id="${esc(b.id)}" style="flex:1.3">On l’a bue</button>
+    ${empty ? `<a class="btn primary" href="#/edit/${esc(b.id)}">Modifier / racheter</a>`
+      : `<a class="btn" href="#/edit/${esc(b.id)}">Déplacer</a>
+    <button class="btn primary" data-action="drink-open" data-id="${esc(b.id)}" style="flex:1.3">Bue ou offerte</button>`}
   </div>` : ''}`;
 }
 
@@ -437,24 +511,30 @@ function openDrink(id) {
   const unplaced = (b.quantity || 0) - (b.slots?.length || 0);
   const options = distinct.map((s) => ({ key: s, label: slotLabel(storageById(b.storage_id), s) }));
   if (unplaced > 0 && options.length) options.push({ key: '', label: 'Non placée' });
-  S.drink = { id, slot: options[0]?.key ?? '', rating: 0, comment: '', options };
+  S.drink = { id, slot: options[0]?.key ?? '', rating: 0, comment: '', kind: 'drink', recipient: '', options };
   renderDrink();
 }
 
 function renderDrink() {
   const d = S.drink, b = bottleById(d.id);
   modalRoot.innerHTML = `<div class="modal-back" data-action="drink-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="drinkTitle" data-stop="1">
-    <h2 id="drinkTitle">Santé ! ${esc(b.name)}</h2>
+    <h2 id="drinkTitle">${d.kind === 'gift' ? 'Offerte' : 'Santé !'} ${esc(b.name)}</h2>
+    <div class="segmented" role="group" aria-label="Bue ou offerte">
+      <button data-action="drink-kind" data-v="drink" aria-pressed="${d.kind === 'drink'}">On l’a bue</button>
+      <button data-action="drink-kind" data-v="gift" aria-pressed="${d.kind === 'gift'}">Offerte</button></div>
     ${d.options.length > 1 ? `<div class="field"><span class="label">Laquelle avez-vous prise ?</span><div class="pills">${d.options.map((o) =>
       `<button class="chip" data-action="drink-slot" data-v="${esc(o.key)}" aria-pressed="${d.slot === o.key}">${esc(o.label)}</button>`).join('')}</div></div>` : ''}
-    <div class="field"><span class="label">Votre note</span><div class="stars">${[1, 2, 3, 4, 5].map((n) =>
-      `<button data-action="drink-rate" data-v="${n}" aria-pressed="${d.rating >= n}" aria-label="${n} sur 5">★</button>`).join('')}</div></div>
-    <div class="field"><label for="drinkComment">Commentaire (facultatif)</label><textarea class="input" id="drinkComment" rows="2" placeholder="Avec quoi, avec qui, vos impressions…">${esc(d.comment)}</textarea></div>
-    <p class="muted small" style="margin:0">${b.quantity > 1 ? `Il en restera ${b.quantity - 1}.` : 'C’était la dernière : la fiche passera dans l’historique.'}</p>
+    ${d.kind === 'gift'
+      ? `<div class="field"><label for="drinkRecipient">À qui ? (facultatif)</label><input class="input" id="drinkRecipient" value="${esc(d.recipient)}" placeholder="ex. Les voisins, Papa…"></div>`
+      : `<div class="field"><span class="label">Votre note</span><div class="stars">${[1, 2, 3, 4, 5].map((n) =>
+      `<button data-action="drink-rate" data-v="${n}" aria-pressed="${d.rating >= n}" aria-label="${n} sur 5">★</button>`).join('')}</div></div>`}
+    <div class="field"><label for="drinkComment">Commentaire (facultatif)</label><textarea class="input" id="drinkComment" rows="2" placeholder="${d.kind === 'gift' ? 'Pour quelle occasion…' : 'Avec quoi, avec qui, vos impressions…'}">${esc(d.comment)}</textarea></div>
+    <p class="muted small" style="margin:0">${b.quantity > 1 ? `Il en restera ${b.quantity - 1}.` : 'C’était la dernière : la fiche restera consultable depuis les dégustations.'}</p>
     <div style="display:flex;gap:10px"><button class="btn" data-action="drink-close" style="flex:1">Annuler</button>
       <button class="btn primary" data-action="drink-confirm" style="flex:1.4">Valider</button></div>
   </div></div>`;
   document.getElementById('drinkComment').oninput = (e) => { S.drink.comment = e.target.value; };
+  const rc = document.getElementById('drinkRecipient'); if (rc) rc.oninput = (e) => { S.drink.recipient = e.target.value; };
 }
 
 async function confirmDrink() {
@@ -464,13 +544,58 @@ async function confirmDrink() {
   else if (slots.length >= b.quantity) slots.pop();
   const quantity = b.quantity - 1;
   try {
-    await S.store.addHistory({ name: b.name, vintage: b.vintage || null, color: b.color, appellation: b.appellation || null, rating: d.rating || null, comment: d.comment || null });
+    const gift = d.kind === 'gift';
+    await S.store.addHistory({ bottle_id: b.id, kind: gift ? 'gift' : 'drink', recipient: gift ? (d.recipient.trim() || null) : null, name: b.name, vintage: b.vintage || null, color: b.color, appellation: b.appellation || null, rating: gift ? null : (d.rating || null), comment: d.comment || null });
     await S.store.saveBottle({ ...b, quantity: Math.max(0, quantity), slots: quantity <= 0 ? [] : slots });
     await loadData();
     modalRoot.innerHTML = ''; S.drink = null;
-    toast(quantity <= 0 ? 'Bouteille passée dans l’historique' : `Plus que ${quantity} en stock`);
-    if (quantity <= 0) go('#/'); else renderBottle(b.id);
+    toast((gift ? 'Bouteille offerte. ' : 'Santé ! ') + (quantity <= 0 ? 'C’était la dernière.' : `Plus que ${quantity} en stock.`));
+    renderBottle(b.id);
   } catch (e) { toast('Erreur : ' + e.message, 4000); }
+}
+
+/* ---------- Voir / modifier une dégustation ---------- */
+function openTasting(id) {
+  const h = S.history.find((x) => x.id === id);
+  if (!h) return;
+  S.tasting = { id, kind: h.kind || 'drink', rating: h.rating || 0, comment: h.comment || '', recipient: h.recipient || '', date: String(h.drunk_at).slice(0, 10) };
+  renderTasting();
+}
+
+function renderTasting() {
+  const t = S.tasting, h = S.history.find((x) => x.id === t.id);
+  const edit = canEditTasting(h);
+  const bid = tastingBottleId(h);
+  const gift = t.kind === 'gift';
+  modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="tTitle">
+    <h2 id="tTitle">${esc(h.name)}${h.vintage ? ` <span class="muted">${esc(h.vintage)}</span>` : ''}</h2>
+    <p class="muted small" style="margin:0">${gift ? 'Offerte' : 'Dégustée'}${h.by_user ? ' par ' + esc(nameOf(h.by_user)) : ''} le ${new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+    ${edit ? `
+      <div class="segmented" role="group" aria-label="Bue ou offerte">
+        <button data-action="t-kind" data-v="drink" aria-pressed="${!gift}">Bue</button>
+        <button data-action="t-kind" data-v="gift" aria-pressed="${gift}">Offerte</button></div>
+      ${gift ? `<div class="field"><label for="tRecipient">À qui ?</label><input class="input" id="tRecipient" value="${esc(t.recipient)}"></div>`
+        : `<div class="field"><span class="label">Note</span><div class="stars">${[1, 2, 3, 4, 5].map((n) =>
+        `<button data-action="t-rate" data-v="${n}" aria-pressed="${t.rating >= n}" aria-label="${n} sur 5">★</button>`).join('')}</div></div>`}
+      <div class="field"><label for="tComment">Commentaire</label><textarea class="input" id="tComment" rows="3">${esc(t.comment)}</textarea></div>
+      <div class="field"><label for="tDate">Date</label><input class="input" id="tDate" type="date" value="${esc(t.date)}" style="max-width:200px"></div>
+      <button class="btn primary" data-action="t-save">Enregistrer</button>`
+    : `${gift ? `<p style="margin:0">Offerte${h.recipient ? ' à <strong>' + esc(h.recipient) + '</strong>' : ''}</p>`
+        : h.rating ? `<p style="margin:0"><span class="stars-txt">${starsText(h.rating)}</span></p>` : '<p class="muted" style="margin:0">Pas de note</p>'}
+      ${h.comment ? `<p style="margin:0;white-space:pre-line">${esc(h.comment)}</p>` : ''}`}
+    ${bid ? `<a class="btn" href="#/b/${esc(bid)}">Voir la fiche du vin</a>` : ''}
+    ${edit ? '<button class="btn danger" data-action="t-delete">Supprimer cette dégustation</button>' : ''}
+    <button class="btn" data-action="modal-close">Fermer</button>
+  </div></div>`;
+  const bind = (idName, key) => { const el = document.getElementById(idName); if (el) el.oninput = (e) => { S.tasting[key] = e.target.value; }; };
+  bind('tRecipient', 'recipient'); bind('tComment', 'comment'); bind('tDate', 'date');
+}
+
+async function afterTastingChange(msg) {
+  S.history = await S.store.listHistory(); computeRatings();
+  modalRoot.innerHTML = ''; S.tasting = null; toast(msg);
+  const h = location.hash || '#/';
+  if (h === '#/' || h === '#') renderHome(); else route();
 }
 
 /* ------------------------------------------------------------------ */
@@ -553,6 +678,7 @@ function renderForm() {
         <p class="small" style="margin:0;font-weight:500">${qtyPlaced}/${f.quantity} bouteille${f.quantity > 1 ? 's' : ''} placée${qtyPlaced > 1 ? 's' : ''}</p>` : ''}
     </section>
 
+    ${fieldInput('gift_from', 'Reçue en cadeau de (facultatif)', { attrs: 'placeholder="ex. Tonton Jacques"' })}
     <div class="field"><label for="f-notes">Notes</label><textarea class="input" id="f-notes" data-f="notes" rows="3" placeholder="Offerte par…, à garder pour…">${esc(f.notes ?? '')}</textarea></div>
   </form>
   <div class="bottom-bar"><button class="btn primary" data-action="save-bottle" ${f.analyzing ? 'disabled' : ''}>${editing ? 'Enregistrer' : `Ajouter ${f.quantity > 1 ? f.quantity + ' bouteilles' : 'à la cave'}`}</button></div>`;
@@ -694,7 +820,7 @@ async function saveBottle() {
     grapes: f.grapes?.trim() || null, quantity: Math.max(1, f.quantity), storage_id: st ? st.id : null,
     slots: st ? f.slots.slice(0, Math.max(1, f.quantity)) : [], drink_from: int(f.drink_from), drink_until: int(f.drink_until),
     pairings: f.pairings, serving_temp: f.serving_temp || null, price: Number.isFinite(price) ? price : null,
-    notes: f.notes?.trim() || null, photo: f.photo || null, sources: f.sources,
+    notes: f.notes?.trim() || null, photo: f.photo || null, sources: f.sources, gift_from: f.gift_from?.trim() || null,
   };
   const btn = document.querySelector('[data-action="save-bottle"]'); if (btn) btn.disabled = true;
   try {
@@ -760,7 +886,7 @@ function renderSettings() {
       ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
     </section>
 
-    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Dégustations et journal des modifications (qui a fait quoi)</span></span>›</a>
+    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Journal des modifications (qui a fait quoi) et dégustations</span></span>›</a>
     <button class="btn" data-action="export">Télécharger une sauvegarde</button>
     <section class="card" style="align-items:center;text-align:center">
       <p style="margin:0"><strong>Version ${VERSION}</strong></p>
@@ -901,16 +1027,14 @@ function clampConfig(f) {
 function renderHistory() {
   const tab = S.histTab || 'drinks';
   const fmt = (x) => new Date(x).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const drinks = S.history.length ? S.history.map((h) => `<div class="list-item">${colorDot(h.color, true)}<span class="grow">
-      <strong>${esc(h.name)}</strong> ${h.vintage ? `<span class="muted">${esc(h.vintage)}</span>` : ''}<br>
-      <span class="muted small">${new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}${h.by_user ? ' · par ' + esc(nameOf(h.by_user)) : ''}${h.rating ? ' · ' + '★'.repeat(h.rating) : ''}</span>
-      ${h.comment ? `<br><span class="small">${esc(h.comment)}</span>` : ''}</span></div>`).join('')
-    : '<p class="empty">Rien pour l’instant. Quand vous ouvrez une bouteille, touchez « On l’a bue » sur sa fiche.</p>';
+  const drinks = S.history.length ? `<div class="list-plain">${S.history.map(tastingItem).join('')}</div>`
+    : '<p class="empty">Rien pour l’instant. Sur la fiche d’une bouteille, touchez « Bue ou offerte ».</p>';
   const VERBS = {
-    bottle: { create: 'a ajouté', update: 'a modifié', delete: 'a supprimé', drink: 'a bu' },
+    bottle: { create: 'a ajouté', update: 'a modifié', delete: 'a supprimé', drink: 'a bu', gift: 'a offert' },
+    tasting: { update: 'a modifié la dégustation de', delete: 'a supprimé la dégustation de' },
     storage: { create: 'a créé le rangement', update: 'a modifié le rangement', delete: 'a supprimé le rangement' },
   };
-  const ICON = { create: '＋', update: '✎', delete: '✕', drink: '🍷' };
+  const ICON = { create: '＋', update: '✎', delete: '✕', drink: '🍷', gift: '🎁' };
   const acts = (S.activity || []).length ? S.activity.map((a) => {
     const who = a.user_id === S.user?.id ? 'Vous' : esc(a.actor_name || nameOf(a.user_id) || 'Quelqu’un');
     const verb = (VERBS[a.entity] || VERBS.bottle)[a.action] || a.action;
@@ -973,9 +1097,28 @@ const actions = {
     } catch { /* on recharge quand même */ }
     location.reload();
   },
+  view: (el) => { S.resetChips = true; S.view = el.dataset.v; S.stars = null; S.gifts = false; S.slotFilter = null; renderHome(); },
+  stars: (el) => { const n = +el.dataset.v; S.stars = S.stars === n ? null : n; S.slotFilter = null; renderHome(); },
+  gifts: () => { S.gifts = !S.gifts; renderHome(); },
+  'drink-kind': (el) => { S.drink.kind = el.dataset.v; renderDrink(); },
+  'tasting-open': (el) => openTasting(el.dataset.v),
+  't-kind': (el) => { S.tasting.kind = el.dataset.v; renderTasting(); },
+  't-rate': (el) => { const n = +el.dataset.v; S.tasting.rating = S.tasting.rating === n ? 0 : n; renderTasting(); },
+  't-save': async () => {
+    const t = S.tasting, gift = t.kind === 'gift';
+    const fields = { kind: gift ? 'gift' : 'drink', rating: gift ? null : (t.rating || null), recipient: gift ? (t.recipient.trim() || null) : null, comment: t.comment.trim() || null };
+    if (t.date) fields.drunk_at = new Date(t.date + 'T12:00:00').toISOString();
+    try { await S.store.updateHistory(t.id, fields); await afterTastingChange('Dégustation enregistrée'); }
+    catch (e) { toast('Erreur : ' + e.message, 4500); }
+  },
+  't-delete': async () => {
+    if (!(await confirmDialog({ title: 'Supprimer cette dégustation ?', text: 'La note et le commentaire seront effacés. Le stock de la bouteille ne change pas : modifiez sa quantité si besoin.', ok: 'Supprimer', danger: true }))) return;
+    try { await S.store.deleteHistory(S.tasting.id); await afterTastingChange('Dégustation supprimée'); }
+    catch (e) { toast('Erreur : ' + e.message, 4500); }
+  },
   'hist-tab': (el) => { S.histTab = el.dataset.v; renderHistory(); },
   'user-open': (el) => { S.userEdit = el.dataset.v; renderUserModal(); },
-  'modal-close': () => { modalRoot.innerHTML = ''; S.userEdit = null; },
+  'modal-close': () => { modalRoot.innerHTML = ''; S.userEdit = null; S.tasting = null; },
   'user-name': () => {
     const name = document.getElementById('uName').value.trim();
     if (!name) return toast('Le nom ne peut pas être vide');
@@ -1093,7 +1236,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && (S.drink || S.userEdit)) { modalRoot.innerHTML = ''; S.drink = null; S.userEdit = null; }
+  if (e.key === 'Escape' && (S.drink || S.userEdit || S.tasting)) { modalRoot.innerHTML = ''; S.drink = null; S.userEdit = null; S.tasting = null; }
   if (e.key === 'Escape' && e.target.dataset?.combo) hideCombo(e.target.dataset.combo);
   if (e.key === 'Enter' && e.target.id === 'f-grape') { e.preventDefault(); addGrape(e.target.value); }
   if (e.key === 'Enter' && e.target.id === 'f-region') { e.preventDefault(); hideCombo('region'); }

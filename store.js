@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { TEMPLATES } from './storages.js';
 
-const BOTTLE_FIELDS = ['name', 'format', 'producer', 'appellation', 'region', 'country', 'color', 'vintage', 'grapes', 'quantity',
+const BOTTLE_FIELDS = ['name', 'gift_from', 'format', 'producer', 'appellation', 'region', 'country', 'color', 'vintage', 'grapes', 'quantity',
   'storage_id', 'slots', 'drink_from', 'drink_until', 'pairings', 'serving_temp', 'price', 'notes', 'photo', 'sources'];
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
@@ -47,8 +47,10 @@ class LocalStore {
     return b.id;
   }
   async deleteBottle(id) { this.db.bottles = this.db.bottles.filter((b) => b.id !== id); this.persist(); }
-  async addHistory(h) { this.db.history.unshift({ ...h, id: uid(), drunk_at: new Date().toISOString() }); this.persist(); }
-  async listHistory() { return this.db.history; }
+  async addHistory(h) { this.db.history.unshift({ kind: 'drink', ...h, id: uid(), by_user: 'demo', drunk_at: new Date().toISOString() }); this.persist(); }
+  async listHistory() { return this.db.history.map((h) => ({ ...h })); }
+  async updateHistory(id, fields) { Object.assign(this.db.history.find((h) => h.id === id) || {}, fields); this.persist(); }
+  async deleteHistory(id) { this.db.history = this.db.history.filter((h) => h.id !== id); this.persist(); }
   async analyzeLabel() {
     throw new Error('La reconnaissance d’étiquette fonctionne une fois Supabase et la clé Gemini configurés (voir GUIDE.md). En attendant, remplissez la fiche à la main.');
   }
@@ -152,7 +154,15 @@ class SupabaseStore {
   }
   async deleteBottle(id) { await this.chk(this.sb.from('bottles').delete().eq('id', id)); }
   async addHistory(h) { await this.chk(this.sb.from('history').insert({ ...h, cave_id: this.cave.id })); }
-  async listHistory() { return this.chk(this.sb.from('history').select('*').eq('cave_id', this.cave.id).order('drunk_at', { ascending: false }).limit(200)); }
+  async listHistory() { return this.chk(this.sb.from('history').select('*').eq('cave_id', this.cave.id).order('drunk_at', { ascending: false }).limit(1000)); }
+  async updateHistory(id, fields) {
+    const rows = await this.chk(this.sb.from('history').update(fields).eq('id', id).select('id'));
+    if (!rows?.length) throw new Error('Vous ne pouvez modifier que vos propres dégustations.');
+  }
+  async deleteHistory(id) {
+    const rows = await this.chk(this.sb.from('history').delete().eq('id', id).select('id'));
+    if (!rows?.length) throw new Error('Vous ne pouvez supprimer que vos propres dégustations.');
+  }
   async analyzeLabel(imageBase64) {
     const { data, error } = await this.sb.functions.invoke('analyze-label', { body: { image: imageBase64, mediaType: 'image/jpeg' } });
     if (error) {
