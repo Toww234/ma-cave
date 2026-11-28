@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.16.2 (28/11/2026)';
+const VERSION = '1.16.3 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -212,6 +212,13 @@ const canEditTasting = (h) => isAdmin() || (canWrite() && h.by_user === S.user?.
 /* ------------------------------------------------------------------ */
 /* Routeur                                                              */
 /* ------------------------------------------------------------------ */
+/** Quitter un écran de saisie après enregistrement sans empiler l'historique :
+ *  le bouton retour du téléphone ramène alors à la page d'avant la saisie, pas au formulaire. */
+function leaveEditTo(target) {
+  S.leaveOK = true;
+  if (target === S.beforeEdit) history.back();
+  else location.replace(location.pathname + location.search + target);
+}
 const isEditHash = (h) => /^#\/(add|edit|storage)/.test(h || '');
 const snapForm = (f) => (f ? JSON.stringify({ ...f, auto: [...f.auto], analyzing: 0, analyzeError: 0, analyzed: 0, editSugg: 0 }) : '');
 
@@ -231,14 +238,22 @@ async function route() {
   if (isEditHash(S.lastHash) && h !== S.lastHash) {
     const msg = unsavedMessage();
     if (msg && !S.leaveOK) {
-      const target = h;
-      S.restoring = true; location.hash = S.lastHash; // on reste sur la saisie pendant la question
+      // Bouton / geste « retour » du téléphone pendant une saisie : on revient sur la saisie sans créer
+      // de nouvel historique (sinon le retour arrière tourne en rond), puis on demande.
+      const wentBack = h === (S.beforeEdit || '#/');
+      S.restoring = true;
+      if (wentBack) history.forward(); else location.replace(location.pathname + location.search + S.lastHash);
       confirmDialog({ title: 'Quitter sans enregistrer ?', text: msg, ok: 'Quitter', cancel: 'Continuer la saisie', danger: true })
-        .then((leave) => { if (leave) { S.leaveOK = true; location.hash = target; } });
+        .then((leave) => {
+          if (!leave) return;
+          S.leaveOK = true;
+          if (wentBack) history.back(); else location.hash = h;
+        });
       return;
     }
     S.form = null; S.sform = null;
   }
+  if (isEditHash(h) && !isEditHash(S.lastHash)) S.beforeEdit = S.lastHash || '#/';
   S.leaveOK = false;
   S.lastHash = h;
   modalRoot.innerHTML = '';
@@ -930,7 +945,7 @@ async function saveBottle() {
     await loadData();
     S.form = null;
     toast(f.id ? 'Fiche enregistrée' : 'Ajoutée à la cave');
-    go('#/b/' + id);
+    leaveEditTo('#/b/' + id);
   } catch (e) { toast('Erreur : ' + e.message, 4000); if (btn) btn.disabled = false; }
 }
 
@@ -1321,14 +1336,31 @@ const actions = {
     const f = S.sform; clampConfig(f);
     if (!f.name.trim()) { toast('Donnez un nom au rangement'); return; }
     await S.store.saveStorage({ id: f.id, name: f.name.trim(), type: f.type, config: f.config });
-    S.sform = null; await loadData(); toast('Rangement enregistré'); go('#/settings');
+    S.sform = null; await loadData(); toast('Rangement enregistré'); leaveEditTo('#/settings');
   },
   'delete-storage': async () => {
     const f = S.sform, n = total(S.bottles.filter((b) => b.storage_id === f.id));
     if (!(await confirmDialog({ title: `Supprimer « ${f.name} » ?`, text: n ? `Ses ${n} bouteilles passeront dans « Non rangées ».` : 'Ce rangement est vide.', ok: 'Supprimer', danger: true }))) return;
-    await S.store.deleteStorage(f.id); S.sform = null; await loadData(); toast('Rangement supprimé'); go('#/settings');
+    await S.store.deleteStorage(f.id); S.sform = null; await loadData(); toast('Rangement supprimé'); leaveEditTo('#/settings');
   },
 };
+
+// Liens internes (maison, croix, flèche…) pendant une saisie : on demande AVANT de changer de page.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || !isEditHash(location.hash) || S.leaveOK) return;
+  const target = a.getAttribute('href');
+  const msg = unsavedMessage();
+  if (!msg || target === location.hash) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  confirmDialog({ title: 'Quitter sans enregistrer ?', text: msg, ok: 'Quitter', cancel: 'Continuer la saisie', danger: true })
+    .then((leave) => {
+      if (!leave) return;
+      S.leaveOK = true;
+      // Revenir à la page d'avant la saisie = vrai « retour », pour ne pas empiler l'historique
+      if (target === (S.beforeEdit || '#/')) history.back(); else location.hash = target;
+    });
+}, true);
 
 document.addEventListener('click', (e) => {
   const slot = e.target.closest('button[data-slot]');
