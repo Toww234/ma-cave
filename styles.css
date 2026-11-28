@@ -327,3 +327,17 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .note-select.active { border-color: var(--ink); background: var(--ink); }
 .note-select.active .row-label, .note-select.active select { color: #fff; }
 .note-select.active option { color: var(--ink); }
+
+/* Écran de chargement : une bouteille sert un verre */
+.loader-page { align-items: center; text-align: center; gap: 8px; }
+.loader { display: block; margin-bottom: 4px; }
+.ld-stream { transform-box: fill-box; transform-origin: 50% 0; animation: ldPour 2.4s ease-in-out infinite; }
+.ld-fill { transform-box: fill-box; animation: ldFill 2.4s ease-in-out infinite; }
+@keyframes ldPour { 0% { transform: scaleY(0); opacity: 1; } 15%, 70% { transform: scaleY(1); opacity: 1; } 85% { transform: scaleY(1) translateY(60px); opacity: 0; } 100% { transform: scaleY(0); opacity: 0; } }
+@keyframes ldFill { 0%, 12% { transform: translateY(36px); } 75%, 92% { transform: translateY(12px); } 100% { transform: translateY(36px); } }
+.loading-text::after { content: '…'; display: inline-block; width: 1.2em; text-align: left; animation: ldDots 1.2s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; }
+@keyframes ldDots { 0% { width: 0; } 100% { width: 1.2em; } }
+@media (prefers-reduced-motion: reduce) {
+  .ld-stream, .ld-fill, .loading-text::after { animation: none; }
+  .ld-fill { transform: translateY(16px); }
+}
