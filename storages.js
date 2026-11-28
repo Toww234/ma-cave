@@ -185,37 +185,53 @@ export function occupancy(storage, bottles) {
  * Repère local : base du triangle de u = 0 à u = L, hauteur v (0 = bord de la case), sommet en (L/2, L/2).
  */
 const SQRT2 = Math.SQRT2, SQRT3 = Math.sqrt(3);
-function stackSvg(items, z) {
+function stackSvg(items, z, cap = 3) {
   if (!items.length) return '';
   const L = 92, MAX_SHOWN = 10;
   // Marges : B = depuis le bord du cube, M = depuis les traits du X (trait + contour de sélection)
-  const B = 2.2, M = 3.4, LARGE = 0.98, NORMAL = 0.84, STROKE = 0.6;
-  const shown = items.slice(0, MAX_SHOWN);
+  const B = 2.2, M = 3.4, LARGE = 1, NORMAL = 0.76, STROKE = 0.6;
+  // Les larges d'abord : elles sont en bas de la pile, comme en vrai
+  const shown = [...items].sort((x, y) => (y.large ? 1 : 0) - (x.large ? 1 : 0)).slice(0, MAX_SHOWN);
+  // Taille de grille fixée par la capacité du triangle : même taille de bouteille partout,
+  // donc une normale seule n'a jamais l'air d'une large.
+  const need = Math.min(MAX_SHOWN, Math.max(cap, shown.length));
   let k = 1;
-  while ((k * (k + 1)) / 2 < shown.length) k++;
-  // Plus grand rayon tel que chaque bouteille (contour compris) reste à distance M des traits du X :
-  // distance au trait = (46 - v - |u|) / √2 pour un point à la hauteur v et au décalage u du milieu.
+  while ((k * (k + 1)) / 2 < need) k++;
   const room = L / 2 - B - SQRT2 * (STROKE + M);
   const R = Math.min(11,
-    room / (1 + (k - 1) * SQRT3 + LARGE * SQRT2),   // bouteille du sommet
-    room / (k + LARGE * SQRT2));                      // bouteilles aux bouts de la rangée du bas
-  const PAD = B;
+    room / (1 + (k - 1) * SQRT3 + LARGE * SQRT2),
+    room / (k + LARGE * SQRT2));
   const toXY = (u, v) => ({
     t: [4 + u, 4 + v], b: [4 + u, 96 - v], g: [4 + v, 4 + u], d: [96 - v, 4 + u],
   }[z]);
-  let out = '', i = 0;
-  for (let row = 0; row < k && i < shown.length; row++) {
-    const count = Math.min(k - row, shown.length - i);
-    const v = PAD + R + row * SQRT3 * R;
-    for (let j = 0; j < count; j++, i++) {
-      const u = L / 2 + (j - (count - 1) / 2) * 2 * R;
-      const [x, y] = toXY(u, v);
-      const it = shown[i];
-      const rr = R * (it.large ? LARGE : NORMAL);
-      out += `<g class="bt${it.isNew ? ' new' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
-        + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
+  // Toutes les places possibles (pyramide contre le bord du cube), puis remplissage par le bas
+  const spots = [];
+  for (let row = 0; row < k; row++) {
+    const count = k - row, v = B + R + row * SQRT3 * R;
+    for (let j = 0; j < count; j++) {
+      const [x, y] = toXY(L / 2 + (j - (count - 1) / 2) * 2 * R, v);
+      spots.push({ x, y, row });
     }
   }
+  const wallFirst = z === 'g' ? (p, q) => p.x - q.x : z === 'd' ? (p, q) => q.x - p.x : (p, q) => p.x - q.x;
+  spots.sort((p, q) => (q.y - p.y) > 0.01 ? 1 : (p.y - q.y) > 0.01 ? -1 : wallFirst(p, q));
+  const used = spots.slice(0, shown.length);
+  // Haut / bas : une rangée incomplète est recentrée (une bouteille seule se pose au milieu)
+  if (z === 't' || z === 'b') {
+    const rows = {};
+    used.forEach((p) => (rows[p.row] ||= []).push(p));
+    for (const r of Object.values(rows)) {
+      r.sort((p, q) => p.x - q.x);
+      r.forEach((p, j) => { p.x = 50 + (j - (r.length - 1) / 2) * 2 * R; });
+    }
+  }
+  let out = '';
+  shown.forEach((it, i) => {
+    const { x, y } = used[i];
+    const rr = R * (it.large ? LARGE : NORMAL);
+    out += `<g class="bt${it.isNew ? ' new' : ''}${it.large ? ' lg' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
+      + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
+  });
   if (items.length > MAX_SHOWN) {
     const [x, y] = toXY(L / 2, L / 2 - 9);
     out += `<text class="bt-more" x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle">+${items.length - MAX_SHOWN}</text>`;
@@ -258,7 +274,7 @@ export function renderPlan(storage, bottles, opts = {}) {
           shapes += `<polygon class="tri ${st.join(' ')}" points="${TRI[z]}"/>`;
           const items = list.map((b) => ({ color: b.color || 'rouge', large: b.format === 'large' }));
           for (let i = 0; i < sel; i++) items.push({ color: opts.selectedColor || 'rouge', large: opts.selectedFormat === 'large', isNew: true });
-          bottlesSvg += stackSvg(items, z);
+          bottlesSvg += stackSvg(items, z, zoneCapacity(storage) / 2);
           const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}${full ? ' (plein)' : ''}`;
           zones += `<${tag} class="zone z-${z} plan-slot" data-slot="${key}" aria-label="${esc(aria)}"></${endTag}>`;
         }
@@ -325,17 +341,23 @@ export function describeStorage(storage) {
 export function fillInfo(storage, bottles) {
   const cap = capacity(storage) || 0;
   const valid = new Set(slotKeys(storage));
-  let units = 0, count = 0;
+  const perSlot = {};
+  let count = 0;
   for (const b of bottles) {
     if (b.storage_id !== storage.id) continue;
     for (const k of b.slots || []) {
       if (!valid.has(k)) continue;
       count += 1;
-      units += storage.type === 'cubes' ? bottleUnits(b) / 2 : 1;
+      perSlot[k] = (perSlot[k] || 0) + (storage.type === 'cubes' ? bottleUnits(b) : 2);
     }
   }
-  // used = équivalent en bouteilles normales (6 grandes = 9) ; count = nombre réel de bouteilles
-  return { used: Math.round(units * 2) / 2, count, cap, ratio: cap ? Math.min(1, units / cap) : 0 };
+  // used = places occupées, en bouteilles normales. Dans un cube, chaque triangle est arrondi au-dessus :
+  // 1 large dans un triangle de 3 laisse la place d'une seule normale, donc il compte 2.
+  const zoneMax = storage.type === 'cubes' ? zoneCapacity(storage) / 2 : Infinity;
+  let used = storage.type === 'cubes' ? 0 : count;
+  if (storage.type === 'cubes') for (const u of Object.values(perSlot)) used += Math.min(zoneMax, Math.ceil(u / 2));
+  // count = nombre réel de bouteilles
+  return { used, count, cap, ratio: cap ? Math.min(1, used / cap) : 0 };
 }
 
 /** Couleur du vert (vide) au rouge (plein). */

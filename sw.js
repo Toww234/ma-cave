@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même sans réseau (dernière version chargée).
 // Stratégie « réseau d'abord » : les mises à jour arrivent toutes seules.
-const CACHE = 'ma-cave-1.17.2';
+const CACHE = 'ma-cave-1.17.3';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './store.js', './storages.js', './lists.js', './config.js', './manifest.webmanifest', './icons/icon.svg'];
 
 self.addEventListener('install', (e) => {

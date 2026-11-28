@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.17.2 (28/11/2026)';
+const VERSION = '1.17.3 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -1039,7 +1039,7 @@ function renderSettings() {
           <span class="fill-bar" aria-hidden="true"><span style="width:${Math.max(pct, f.used ? 3 : 0)}%;background:${col}"></span></span></span>
         <span class="fill-count"><strong>${String(f.used).replace('.', ',')}/${f.cap}</strong><br><span class="muted small">${pct} %${f.count !== f.used ? ` · ${f.count} bout.` : ''}</span></span>`;
         const style = 'style="text-decoration:none"';
-        const label = `aria-label="${esc(s.name)} : ${f.count} bouteilles (équivalent ${f.used} normales) sur ${f.cap} places, rempli à ${pct} %"`;
+        const label = `aria-label="${esc(s.name)} : ${f.count} bouteilles (${f.used} places occupées) sur ${f.cap} places, rempli à ${pct} %"`;
         return isAdmin() ? `<a class="list-item" href="#/storage/${esc(s.id)}" ${style} ${label}>${inner}</a>` : `<div class="list-item" ${style} ${label}>${inner}</div>`;
       }).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
       ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
