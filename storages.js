@@ -187,12 +187,19 @@ export function occupancy(storage, bottles) {
 const SQRT2 = Math.SQRT2, SQRT3 = Math.sqrt(3);
 function stackSvg(items, z) {
   if (!items.length) return '';
-  const L = 92, PAD = 1.5, MAX_SHOWN = 10;
+  const L = 92, MAX_SHOWN = 10;
+  // Marges : B = depuis le bord du cube, M = depuis les traits du X (trait + contour de sélection)
+  const B = 2.2, M = 3.4, LARGE = 0.98, NORMAL = 0.84, STROKE = 0.6;
   const shown = items.slice(0, MAX_SHOWN);
   let k = 1;
   while ((k * (k + 1)) / 2 < shown.length) k++;
-  // Plus grand rayon qui laisse tenir la rangée du haut (la plus contrainte) dans le triangle
-  const R = Math.min(11, (L / 2 - PAD) / (1 + (k - 1) * SQRT3 + SQRT2));
+  // Plus grand rayon tel que chaque bouteille (contour compris) reste à distance M des traits du X :
+  // distance au trait = (46 - v - |u|) / √2 pour un point à la hauteur v et au décalage u du milieu.
+  const room = L / 2 - B - SQRT2 * (STROKE + M);
+  const R = Math.min(11,
+    room / (1 + (k - 1) * SQRT3 + LARGE * SQRT2),   // bouteille du sommet
+    room / (k + LARGE * SQRT2));                      // bouteilles aux bouts de la rangée du bas
+  const PAD = B;
   const toXY = (u, v) => ({
     t: [4 + u, 4 + v], b: [4 + u, 96 - v], g: [4 + v, 4 + u], d: [96 - v, 4 + u],
   }[z]);
@@ -204,7 +211,7 @@ function stackSvg(items, z) {
       const u = L / 2 + (j - (count - 1) / 2) * 2 * R;
       const [x, y] = toXY(u, v);
       const it = shown[i];
-      const rr = R * (it.large ? 0.98 : 0.84);
+      const rr = R * (it.large ? LARGE : NORMAL);
       out += `<g class="bt${it.isNew ? ' new' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
         + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
     }
