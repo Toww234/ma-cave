@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.15.1 (28/11/2026)';
+const VERSION = '1.16.0 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -15,7 +15,7 @@ const modalRoot = document.getElementById('modal');
 const S = {
   store: null, user: null, cave: null,
   storages: [], bottles: [], history: [],
-  q: '', color: null, soon: false, stars: null, gifts: false, view: 'cave', tab: 'all', slotFilter: null,
+  q: '', color: null, soon: false, stars: null, adv: { regions: [], grapes: [], countries: [], vintages: [], large: false, gift: false }, gifts: false, view: 'cave', tab: 'all', slotFilter: null,
   form: null, sform: null, drink: null, loginMode: 'in',
 };
 
@@ -332,12 +332,62 @@ function renderSetup(msg = '') {
 /* ------------------------------------------------------------------ */
 /* Accueil                                                              */
 /* ------------------------------------------------------------------ */
+/* ---------- Plus de filtres : région, cépage, pays, millésime, format, cadeau ---------- */
+const grapesOf = (b) => String(b.grapes || '').split(',').map((x) => x.trim()).filter(Boolean);
+const vintageKey = (b) => (b.vintage ? String(b.vintage) : 'NM');
+function advCount() { const a = S.adv; return a.regions.length + a.grapes.length + a.countries.length + a.vintages.length + (a.large ? 1 : 0) + (a.gift ? 1 : 0); }
+function advMatch(b) {
+  const a = S.adv;
+  if (a.regions.length && !a.regions.includes(b.region || '')) return false;
+  if (a.countries.length && !a.countries.includes(b.country || '')) return false;
+  if (a.vintages.length && !a.vintages.includes(vintageKey(b))) return false;
+  if (a.grapes.length) { const g = grapesOf(b).map((x) => x.toLowerCase()); if (!a.grapes.some((x) => g.includes(x.toLowerCase()))) return false; }
+  if (a.large && b.format !== 'large') return false;
+  if (a.gift && !b.gift_from) return false;
+  return true;
+}
+/** Valeurs présentes dans la cave, avec le nombre de bouteilles, triées par fréquence. */
+function facet(getValues) {
+  const m = new Map();
+  for (const b of S.bottles) for (const v of getValues(b)) if (v) m.set(v, (m.get(v) || 0) + (b.quantity || 0));
+  return [...m].sort((x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0]), 'fr'));
+}
+function renderFilterSheet() {
+  const a = S.adv;
+  const n = total(filteredBottles({ ignoreTab: true }));
+  const section = (title, key, entries, fmt = (v) => v) => entries.length ? `<div class="field"><span class="label">${title}</span><div class="pills">${entries.map(([v, c]) =>
+    `<button type="button" class="chip small-chip" data-action="adv-toggle" data-k="${key}" data-v="${esc(v)}" aria-pressed="${a[key].includes(String(v))}">${esc(fmt(v))} <small class="muted">${c}</small></button>`).join('')}</div></div>` : '';
+  const vintages = facet((b) => [vintageKey(b)]).sort((x, y) => (x[0] === 'NM') - (y[0] === 'NM') || String(y[0]).localeCompare(String(x[0])));
+  modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+    <div class="row-between"><h2 id="fTitle">Plus de filtres</h2>${advCount() ? '<button class="link-btn" data-action="adv-clear">Tout effacer</button>' : ''}</div>
+    ${section('Région', 'regions', facet((b) => [b.region]))}
+    ${section('Cépage', 'grapes', facet(grapesOf))}
+    ${section('Pays', 'countries', facet((b) => [b.country]))}
+    ${section('Millésime', 'vintages', vintages, (v) => (v === 'NM' ? 'Non millésimé' : v))}
+    <div class="field"><span class="label">Autres</span><div class="pills">
+      <button type="button" class="chip small-chip" data-action="adv-flag" data-k="large" aria-pressed="${a.large}">Bouteilles larges</button>
+      <button type="button" class="chip small-chip" data-action="adv-flag" data-k="gift" aria-pressed="${a.gift}">Reçues en cadeau</button></div></div>
+    <p class="muted small" style="margin:0">Dans une même rubrique, plusieurs choix s’additionnent (Loire <em>ou</em> Bordeaux). Entre rubriques, ils se combinent (Loire <em>et</em> Chenin).</p>
+    <button class="btn primary" data-action="modal-close">Voir ${n} bouteille${n > 1 ? 's' : ''}</button>
+  </div></div>`;
+}
+function advChips() {
+  const a = S.adv, out = [];
+  for (const [k, label] of [['regions', ''], ['grapes', ''], ['countries', ''], ['vintages', '']]) {
+    for (const v of a[k]) out.push(`<button class="chip small-chip active-filter" data-action="adv-toggle" data-k="${k}" data-v="${esc(v)}" aria-label="Retirer le filtre ${esc(v)}">${esc(v === 'NM' ? 'Non millésimé' : v)} ✕</button>`);
+  }
+  if (a.large) out.push('<button class="chip small-chip active-filter" data-action="adv-flag" data-k="large">Larges ✕</button>');
+  if (a.gift) out.push('<button class="chip small-chip active-filter" data-action="adv-flag" data-k="gift">Cadeaux ✕</button>');
+  return out.join('');
+}
+
 function filteredBottles({ ignoreTab = false } = {}) {
   return S.bottles.filter((b) => {
     if (!matchesQuery(b, S.q)) return false;
     if (S.color && b.color !== S.color) return false;
     if (S.soon) { const st = drinkStatus(b); if (!st || st.key === 'wait') return false; }
     if (S.stars) { const r = ratingOf(b); if (!r || r.avg < S.stars - 0.05) return false; } // « 3 ★ et + » : moyenne ≥ 3
+    if (!advMatch(b)) return false;
     if (!ignoreTab) {
       if (S.tab === 'none' && storageById(b.storage_id)) return false;
       if (S.tab !== 'all' && S.tab !== 'none' && b.storage_id !== S.tab) return false;
@@ -394,7 +444,10 @@ function renderHomeInner() {
       <input id="search" type="search" value="${esc(S.q)}" placeholder="${S.view === 'tastings' ? 'Vin, commentaire, personne…' : 'Nom, domaine, appellation, millésime…'}" autocomplete="off"></label>
     <div class="filter-rows">
       <div class="scroll-x" role="group" aria-label="${S.view === 'tastings' ? 'Filtres' : 'Type de vin'}">${chips}</div>
-      ${starSelect}
+      <div class="filter-line">${starSelect}${S.view === 'cave' ? `<button type="button" class="chip more-filters${advCount() ? ' on' : ''}" data-action="more-filters">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+        Filtres${advCount() ? ` (${advCount()})` : ''}</button>` : ''}</div>
+      ${S.view === 'cave' && advCount() ? `<div class="scroll-x" role="group" aria-label="Filtres actifs">${advChips()}</div>` : ''}
     </div>
   </header>
   ${S.view === 'cave' ? `<nav class="tabs" aria-label="Rangements">${tabs}</nav>` : ''}
@@ -437,7 +490,7 @@ function homeBody() {
   const st = storageById(S.tab);
   const results = sortBottles(filteredBottles());
   if (st) {
-    const active = S.q || S.color || S.soon || S.stars;
+    const active = S.q || S.color || S.soon || S.stars || advCount();
     const hits = new Set(active ? filteredBottles({ ignoreTab: true }).filter((b) => b.storage_id === st.id).flatMap((b) => b.slots || []) : []);
     if (S.slotFilter) hits.add(S.slotFilter);
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
@@ -927,9 +980,9 @@ function renderSettings() {
         const pct = Math.round(f.ratio * 100);
         const inner = `<span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span>
           <span class="fill-bar" aria-hidden="true"><span style="width:${Math.max(pct, f.used ? 3 : 0)}%;background:${col}"></span></span></span>
-        <span class="fill-count"><strong>${f.used}/${f.cap}</strong><br><span class="muted small">${pct} %</span></span>`;
+        <span class="fill-count"><strong>${String(f.used).replace('.', ',')}/${f.cap}</strong><br><span class="muted small">${pct} %${f.count !== f.used ? ` · ${f.count} bout.` : ''}</span></span>`;
         const style = 'style="text-decoration:none"';
-        const label = `aria-label="${esc(s.name)} : ${f.used} bouteilles sur ${f.cap} places, rempli à ${pct} %"`;
+        const label = `aria-label="${esc(s.name)} : ${f.count} bouteilles (équivalent ${f.used} normales) sur ${f.cap} places, rempli à ${pct} %"`;
         return isAdmin() ? `<a class="list-item" href="#/storage/${esc(s.id)}" ${style} ${label}>${inner}</a>` : `<div class="list-item" ${style} ${label}>${inner}</div>`;
       }).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
       ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
@@ -1160,6 +1213,15 @@ const actions = {
     } catch { /* on recharge quand même */ }
     location.reload();
   },
+  'more-filters': () => renderFilterSheet(),
+  'adv-toggle': (el) => {
+    const k = el.dataset.k, v = el.dataset.v, list = S.adv[k];
+    S.adv[k] = list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+    S.slotFilter = null;
+    if (modalRoot.innerHTML) renderFilterSheet(); else renderHome();
+  },
+  'adv-flag': (el) => { S.adv[el.dataset.k] = !S.adv[el.dataset.k]; if (modalRoot.innerHTML) renderFilterSheet(); else renderHome(); },
+  'adv-clear': () => { S.adv = { regions: [], grapes: [], countries: [], vintages: [], large: false, gift: false }; renderFilterSheet(); },
   view: (el) => { S.resetChips = true; S.view = el.dataset.v; S.stars = null; S.gifts = false; S.slotFilter = null; renderHome(); },
   stars: (el) => { const n = +el.dataset.v; S.stars = S.stars === n ? null : n; S.slotFilter = null; renderHome(); },
   gifts: () => { S.gifts = !S.gifts; renderHome(); },
@@ -1181,7 +1243,11 @@ const actions = {
   },
   'hist-tab': (el) => { S.histTab = el.dataset.v; renderHistory(); },
   'user-open': (el) => { S.userEdit = el.dataset.v; renderUserModal(); },
-  'modal-close': () => { modalRoot.innerHTML = ''; S.userEdit = null; S.tasting = null; },
+  'modal-close': () => {
+    const wasFilters = !!document.getElementById('fTitle');
+    modalRoot.innerHTML = ''; S.userEdit = null; S.tasting = null;
+    if (wasFilters) renderHome();
+  },
   'user-name': () => {
     const name = document.getElementById('uName').value.trim();
     if (!name) return toast('Le nom ne peut pas être vide');

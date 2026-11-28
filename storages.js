@@ -306,7 +306,8 @@ export function fillInfo(storage, bottles) {
       units += storage.type === 'cubes' ? bottleUnits(b) / 2 : 1;
     }
   }
-  return { used: count, cap, ratio: cap ? Math.min(1, units / cap) : 0 };
+  // used = équivalent en bouteilles normales (6 grandes = 9) ; count = nombre réel de bouteilles
+  return { used: Math.round(units * 2) / 2, count, cap, ratio: cap ? Math.min(1, units / cap) : 0 };
 }
 
 /** Couleur du vert (vide) au rouge (plein). */

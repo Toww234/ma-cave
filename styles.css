@@ -418,3 +418,11 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .fill-bar { display: block; height: 6px; border-radius: 3px; background: #EFEAE4; margin-top: 8px; overflow: hidden; }
 .fill-bar span { display: block; height: 100%; border-radius: 3px; }
 .fill-count { text-align: right; flex-shrink: 0; font-family: Outfit, sans-serif; line-height: 1.2; }
+
+/* Ligne « Note » + bouton « Filtres », et filtres actifs */
+.filter-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chip.more-filters { height: 38px; gap: 6px; }
+.chip.more-filters.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip.active-filter { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+.chip small { font-size: 11px; }
+.chip[aria-pressed="true"] small { color: #E8E2DD; }
