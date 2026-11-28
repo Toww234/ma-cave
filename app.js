@@ -5,6 +5,9 @@ import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, isMulti, describeStorage, capacity,
 } from './storages.js';
 
+// Numéro de version affiché dans Réglages : à changer à chaque publication.
+const VERSION = '1.9.0 (28/11/2026)';
+const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
 const modalRoot = document.getElementById('modal');
@@ -214,6 +217,7 @@ function renderLogin(msg = '', isError = false) {
     </form>
     <button class="link-btn" data-action="toggle-login">${signup ? 'J’ai déjà un compte' : 'Créer un compte'}</button>
     ${signup ? '' : '<button class="link-btn" data-action="forgot" style="color:var(--muted)">Mot de passe oublié</button>'}
+    <p class="muted small" style="text-align:center;margin:0">Version ${VERSION}</p>
   </div>`;
   document.getElementById('loginForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -758,6 +762,11 @@ function renderSettings() {
 
     <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Dégustations et journal des modifications (qui a fait quoi)</span></span>›</a>
     <button class="btn" data-action="export">Télécharger une sauvegarde</button>
+    <section class="card" style="align-items:center;text-align:center">
+      <p style="margin:0"><strong>Version ${VERSION}</strong></p>
+      <p class="muted small" style="margin:0">Si une mise à jour publiée n’apparaît pas, touchez le bouton ci-dessous.</p>
+      <button class="btn" data-action="force-update">Rechercher une mise à jour</button>
+    </section>
     ${S.store.mode === 'demo' ? `<div class="notice info">Mode démo : pour partager la cave à deux et activer la reconnaissance d’étiquette, suivez le guide d’installation (GUIDE.md).</div>
       <button class="btn danger" data-action="reset-demo">Réinitialiser la démo</button>`
       : `<p class="muted small" style="margin:0">Connecté : ${esc(S.user?.email || '')}</p><button class="btn" data-action="logout">Se déconnecter</button>`}
@@ -953,6 +962,17 @@ const actions = {
   },
   'f-storage': (el) => { S.form.storage_id = el.dataset.v || null; S.form.slots = []; renderForm(); },
   unslot: (el) => { const i = S.form.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.form.slots.splice(i, 1); renderForm(); },
+  'force-update': async (el) => {
+    el.disabled = true; el.textContent = 'Mise à jour…';
+    try {
+      // On force le téléchargement de la dernière version de chaque fichier, puis on repart de zéro.
+      await Promise.all(APP_FILES.map((f) => fetch(f, { cache: 'reload' }).catch(() => null)));
+      const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
+      await Promise.all(regs.map((r) => r.unregister()));
+      if (window.caches) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+    } catch { /* on recharge quand même */ }
+    location.reload();
+  },
   'hist-tab': (el) => { S.histTab = el.dataset.v; renderHistory(); },
   'user-open': (el) => { S.userEdit = el.dataset.v; renderUserModal(); },
   'modal-close': () => { modalRoot.innerHTML = ''; S.userEdit = null; },

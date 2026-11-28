@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même sans réseau (dernière version chargée).
 // Stratégie « réseau d'abord » : les mises à jour arrivent toutes seules.
-const CACHE = 'ma-cave-v18';
+const CACHE = 'ma-cave-1.9.0';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './store.js', './storages.js', './lists.js', './config.js', './manifest.webmanifest', './icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -15,7 +15,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Supabase, polices : pas de cache ici
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' }) // toujours vérifier auprès du serveur s'il y a plus récent
       .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html'))),
   );
