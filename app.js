@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.12.0 (28/11/2026)';
+const VERSION = '1.13.0 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -96,11 +96,49 @@ function matchesQuery(b, q) {
   return q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
+/* ---------- Tris ---------- */
+const SORTS = {
+  cave: {
+    drink: 'À boire en premier', name: 'Nom (A → Z)', recent: 'Ajout le plus récent', rating: 'Mieux notés',
+    vintageNew: 'Millésime récent', vintageOld: 'Millésime ancien', qty: 'Plus grande quantité',
+  },
+  tastings: { recent: 'Plus récentes', old: 'Plus anciennes', rating: 'Mieux notées', name: 'Nom du vin (A → Z)' },
+};
+function getSort(view) {
+  let v = null;
+  try { v = localStorage.getItem('ma-cave-sort-' + view); } catch { /* ignore */ }
+  return SORTS[view][v] ? v : Object.keys(SORTS[view])[0];
+}
+function sortSelect(view) {
+  const cur = getSort(view);
+  return `<label class="sort-select"><span class="sr-only">Trier</span>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
+    <select id="sortSelect" data-view="${view}" aria-label="Trier">${Object.entries(SORTS[view]).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'fr');
 function sortBottles(list) {
-  return [...list].sort((a, b) => {
-    const da = a.drink_until || 9999, db = b.drink_until || 9999;
-    return da - db || String(a.name).localeCompare(String(b.name), 'fr');
-  });
+  const mode = getSort('cave');
+  const r = (b) => ratingOf(b)?.avg ?? -1;
+  const cmp = {
+    drink: (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999) || byName(a, b),
+    name: byName,
+    recent: (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')),
+    rating: (a, b) => r(b) - r(a) || byName(a, b),
+    vintageNew: (a, b) => (b.vintage || 0) - (a.vintage || 0) || byName(a, b),
+    vintageOld: (a, b) => (a.vintage || 9999) - (b.vintage || 9999) || byName(a, b),
+    qty: (a, b) => (b.quantity || 0) - (a.quantity || 0) || byName(a, b),
+  }[mode];
+  return [...list].sort(cmp);
+}
+function sortTastings(list) {
+  const mode = getSort('tastings');
+  const cmp = {
+    recent: (a, b) => String(b.drunk_at).localeCompare(String(a.drunk_at)),
+    old: (a, b) => String(a.drunk_at).localeCompare(String(b.drunk_at)),
+    rating: (a, b) => (b.rating || 0) - (a.rating || 0) || String(b.drunk_at).localeCompare(String(a.drunk_at)),
+    name: (a, b) => byName(a, b) || String(b.drunk_at).localeCompare(String(a.drunk_at)),
+  }[mode];
+  return [...list].sort(cmp);
 }
 
 function colorDot(color, lg) { return `<span class="dot${lg ? ' lg' : ''} c-${esc(color || 'rouge')}" aria-hidden="true"></span>`; }
@@ -389,10 +427,10 @@ function tastingItem(h) {
 
 function homeBody() {
   if (S.view === 'tastings') {
-    const list = filteredTastings();
+    const list = sortTastings(filteredTastings());
     const rated = list.filter((h) => h.rating && h.kind !== 'gift');
-    return `<div class="row-between"><h2 style="margin:0;font-size:16px">${list.length} dégustation${list.length > 1 ? 's' : ''}</h2>
-      ${rated.length ? `<span class="muted small">Moyenne ${fmtAvg(rated.reduce((n, h) => n + h.rating, 0) / rated.length)} ★</span>` : ''}</div>
+    return `<div class="row-between"><h2 style="margin:0;font-size:16px">${list.length} dégustation${list.length > 1 ? 's' : ''}${rated.length ? ` <span class="muted small" style="font-family:Inter;font-weight:500">· moy. ${fmtAvg(rated.reduce((n, h) => n + h.rating, 0) / rated.length)} ★</span>` : ''}</h2>
+      ${sortSelect('tastings')}</div>
       ${list.map(tastingItem).join('') || `<p class="empty">${S.history.length ? 'Aucune dégustation ne correspond à ces filtres.' : 'Pas encore de dégustation. Sur la fiche d’une bouteille, touchez « Bue ou offerte ».'}</p>`}`;
   }
   let html = '';
@@ -410,8 +448,8 @@ function homeBody() {
   if (S.slotFilter && st) {
     html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
   }
-  const title = S.tab === 'all' ? 'Toutes les bouteilles' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
-  html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2><span class="muted small">À boire en premier</span></div>`;
+  const title = S.tab === 'all' ? 'Toutes' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
+  html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2>${sortSelect('cave')}</div>`;
   html += results.map(bottleItem).join('');
   if (!results.length) {
     html += S.bottles.length
@@ -1233,6 +1271,10 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.id === 'starsFilter') { S.stars = +e.target.value || null; S.slotFilter = null; renderHome(); }
+  if (e.target.id === 'sortSelect') {
+    try { localStorage.setItem('ma-cave-sort-' + e.target.dataset.view, e.target.value); } catch { /* ignore */ }
+    document.getElementById('homeBody').innerHTML = homeBody();
+  }
 });
 
 document.addEventListener('input', (e) => {

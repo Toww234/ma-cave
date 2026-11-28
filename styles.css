@@ -341,3 +341,7 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
   .ld-stream, .ld-fill, .loading-text::after { animation: none; }
   .ld-fill { transform: translateY(16px); }
 }
+
+/* Choix du tri */
+.sort-select { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); flex-shrink: 0; }
+.sort-select select { border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--ink); height: 34px; outline: none; max-width: 170px; }
