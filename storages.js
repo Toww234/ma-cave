@@ -190,7 +190,7 @@ function pyramid(dots, z) {
   for (let size = k; size >= 1 && i < dots.length; size--) { rows.push(dots.slice(i, i + size)); i += size; }
   // rows[0] = rangée la plus longue (contre le bord) ; on l'affiche du bord vers le centre
   const ordered = z === 't' || z === 'g' ? rows : rows.slice().reverse();
-  return `<span class="pyr pyr-${z}">${ordered.map((r) => `<span class="pyr-row">${r.join('')}</span>`).join('')}</span>`;
+  return `<span class="pyr pyr-${z} k${Math.min(k, 3)}">${ordered.map((r) => `<span class="pyr-row">${r.join('')}</span>`).join('')}</span>`;
 }
 
 /**

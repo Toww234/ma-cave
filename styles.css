@@ -369,3 +369,29 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .cubes.small .bdot { width: 7px; height: 7px; }
 .cubes.small .bdot.lg { width: 9px; height: 9px; }
 .cubes.small .pyr, .cubes.small .pyr-row { gap: 1px; }
+
+/* Bouteilles plus grandes dans les triangles (taille selon le nombre de rangées de la pyramide) */
+.cubes .pyr.k1 .bdot, .cubes .pyr.k2 .bdot { width: 19px; height: 19px; }
+.cubes .pyr.k1 .bdot.lg, .cubes .pyr.k2 .bdot.lg { width: 23px; height: 23px; }
+.cubes .pyr.k3 .bdot { width: 14px; height: 14px; }
+.cubes .pyr.k3 .bdot.lg { width: 17px; height: 17px; }
+.cubes .cube .zone.z-t { padding-top: 5%; } .cubes .cube .zone.z-b { padding-bottom: 5%; }
+.cubes .cube .zone.z-g { padding-left: 5%; } .cubes .cube .zone.z-d { padding-right: 5%; }
+.cubes .bdot { box-shadow: inset 0 0 0 2px rgba(0,0,0,.28), inset -3px -3px 0 rgba(0,0,0,.12), 0 0 0 1px rgba(255,255,255,.4); }
+.cubes.small .pyr.k1 .bdot, .cubes.small .pyr.k2 .bdot { width: 12px; height: 12px; }
+.cubes.small .pyr.k1 .bdot.lg, .cubes.small .pyr.k2 .bdot.lg { width: 15px; height: 15px; }
+.cubes.small .pyr.k3 .bdot { width: 9px; height: 9px; }
+.cubes.small .pyr.k3 .bdot.lg { width: 11px; height: 11px; }
+@media (min-width: 480px) {
+  .cubes:not(.small) .pyr.k1 .bdot, .cubes:not(.small) .pyr.k2 .bdot { width: 26px; height: 26px; }
+  .cubes:not(.small) .pyr.k1 .bdot.lg, .cubes:not(.small) .pyr.k2 .bdot.lg { width: 31px; height: 31px; }
+  .cubes:not(.small) .pyr.k3 .bdot { width: 20px; height: 20px; }
+}
+/* La zone touchable garde la forme du triangle, mais les bouteilles ne sont plus rognées sur les bords */
+.cubes .cube .zone.z-t, .cubes .cube .zone.z-b, .cubes .cube .zone.z-g, .cubes .cube .zone.z-d { clip-path: none; pointer-events: none; }
+.cubes .cube button.zone::before { content: ''; position: absolute; inset: 0; pointer-events: auto; }
+.cubes .cube button.zone.z-t::before { clip-path: polygon(0 0, 100% 0, 50% 50%); }
+.cubes .cube button.zone.z-b::before { clip-path: polygon(0 100%, 100% 100%, 50% 50%); }
+.cubes .cube button.zone.z-g::before { clip-path: polygon(0 0, 0 100%, 50% 50%); }
+.cubes .cube button.zone.z-d::before { clip-path: polygon(100% 0, 100% 100%, 50% 50%); }
+.cubes .cube .zone .pyr { position: relative; z-index: 1; }
