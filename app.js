@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.11.0 (28/11/2026)';
+const VERSION = '1.11.1 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -299,7 +299,7 @@ function filteredBottles({ ignoreTab = false } = {}) {
     if (!matchesQuery(b, S.q)) return false;
     if (S.color && b.color !== S.color) return false;
     if (S.soon) { const st = drinkStatus(b); if (!st || st.key === 'wait') return false; }
-    if (S.stars) { const r = ratingOf(b); if (!r || Math.round(r.avg) !== S.stars) return false; }
+    if (S.stars) { const r = ratingOf(b); if (!r || r.avg < S.stars - 0.05) return false; } // « 3 ★ et + » : moyenne ≥ 3
     if (!ignoreTab) {
       if (S.tab === 'none' && storageById(b.storage_id)) return false;
       if (S.tab !== 'all' && S.tab !== 'none' && b.storage_id !== S.tab) return false;
@@ -327,7 +327,9 @@ function renderHome() {
 function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
   const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
-  const starChips = [1, 2, 3, 4, 5].map((n) => `<button class="chip star-chip small-chip" data-action="stars" data-v="${n}" aria-pressed="${S.stars === n}" aria-label="${n} étoile${n > 1 ? 's' : ''}">${n} ★</button>`).join('');
+  const starOptions = [['', 'Toutes les notes'], ['5', '★★★★★ 5'], ['4', '★★★★ 4 et +'], ['3', '★★★ 3 et +'], ['2', '★★ 2 et +'], ['1', '★ 1 et + (notés)']];
+  const starSelect = `<label class="note-select${S.stars ? ' active' : ''}"><span class="row-label">Note</span>
+    <select id="starsFilter" aria-label="Filtrer par note">${starOptions.map(([v, l]) => `<option value="${v}"${String(S.stars || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
   // 1re ligne : types de vin (ou « Offertes ») ; 2e ligne : les notes
   const chips = S.view === 'tastings'
     ? `<button class="chip" data-action="gifts" aria-pressed="${S.gifts}">Offertes</button>`
@@ -354,7 +356,7 @@ function renderHomeInner() {
       <input id="search" type="search" value="${esc(S.q)}" placeholder="${S.view === 'tastings' ? 'Vin, commentaire, personne…' : 'Nom, domaine, appellation, millésime…'}" autocomplete="off"></label>
     <div class="filter-rows">
       <div class="scroll-x" role="group" aria-label="${S.view === 'tastings' ? 'Filtres' : 'Type de vin'}">${chips}</div>
-      <div class="scroll-x stars-row" role="group" aria-label="Note"><span class="row-label">Note</span>${starChips}</div>
+      ${starSelect}
     </div>
   </header>
   ${S.view === 'cave' ? `<nav class="tabs" aria-label="Rangements">${tabs}</nav>` : ''}
@@ -364,7 +366,7 @@ function renderHomeInner() {
 
 function filteredTastings() {
   return S.history.filter((h) => {
-    if (S.stars && h.rating !== S.stars) return false;
+    if (S.stars && (!h.rating || h.rating < S.stars)) return false;
     if (S.gifts && h.kind !== 'gift') return false;
     if (S.q) {
       const fake = { name: h.name, producer: h.appellation, notes: [h.comment, h.recipient, nameOf(h.by_user)].join(' '), vintage: h.vintage };
@@ -1227,6 +1229,10 @@ document.addEventListener('click', (e) => {
   if (el.classList.contains('modal-back') && e.target !== el) return; // toucher dans la fenêtre ne la ferme pas
   e.preventDefault();
   actions[el.dataset.action](el, e);
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'starsFilter') { S.stars = +e.target.value || null; S.slotFilter = null; renderHome(); }
 });
 
 document.addEventListener('input', (e) => {

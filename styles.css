@@ -320,3 +320,10 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .stars-row { align-items: center; }
 .row-label { font-size: 12px; font-weight: 600; color: var(--muted); flex-shrink: 0; margin-right: 2px; }
 .chip.small-chip { height: 34px; padding: 0 12px; font-size: 13px; }
+
+/* Filtre de note : une liste plutôt que 5 boutons */
+.note-select { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; height: 38px; padding: 0 6px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.note-select select { border: 0; background: transparent; font-size: 14px; font-weight: 500; color: var(--ink); height: 36px; padding-right: 4px; outline: none; }
+.note-select.active { border-color: var(--ink); background: var(--ink); }
+.note-select.active .row-label, .note-select.active select { color: #fff; }
+.note-select.active option { color: var(--ink); }
