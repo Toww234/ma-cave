@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.16.1 (28/11/2026)';
+const VERSION = '1.16.2 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -355,22 +355,27 @@ function facet(getValues) {
 function renderFilterSheet() {
   const a = S.adv;
   const n = total(filteredBottles({ ignoreTab: true }));
-  const section = (title, key, entries, fmt = (v) => v) => entries.length ? `<div class="field"><span class="label">${title}</span><div class="pills">${entries.map(([v, c]) =>
-    `<button type="button" class="chip small-chip" data-action="adv-toggle" data-k="${key}" data-v="${esc(v)}" aria-pressed="${a[key].includes(String(v))}">${esc(fmt(v))} <small class="muted">${c}</small></button>`).join('')}</div></div>` : '';
-  const vintages = facet((b) => [vintageKey(b)]).sort((x, y) => (x[0] === 'NM') - (y[0] === 'NM') || String(y[0]).localeCompare(String(x[0])));
+  // Une liste déroulante par filtre (valeurs présentes dans la cave)
+  const select = (title, key, values, all, fmt = (v) => v) => values.length ? `<div class="field"><label for="adv-${key}">${title}</label>
+    <select class="input" id="adv-${key}" data-adv="${key}">
+      <option value="">${all}</option>${values.map((v) => `<option value="${esc(v)}"${a[key][0] === String(v) ? ' selected' : ''}>${esc(fmt(v))}</option>`).join('')}
+    </select></div>` : '';
+  const names = (getter) => facet(getter).map(([v]) => v).sort((x, y) => String(x).localeCompare(String(y), 'fr'));
+  const vintages = facet((b) => [vintageKey(b)]).map(([v]) => v).sort((x, y) => (x === 'NM') - (y === 'NM') || String(y).localeCompare(String(x)));
   modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="fTitle">
     <div class="row-between"><h2 id="fTitle">Plus de filtres</h2>${advCount() ? '<button class="link-btn" data-action="adv-clear">Tout effacer</button>' : ''}</div>
-    ${section('Région', 'regions', facet((b) => [b.region]))}
-    ${section('Cépage', 'grapes', facet(grapesOf))}
-    ${section('Pays', 'countries', facet((b) => [b.country]))}
-    ${section('Millésime', 'vintages', vintages, (v) => (v === 'NM' ? 'Non millésimé' : v))}
-    <div class="field"><span class="label">Autres</span><div class="pills">
-      <button type="button" class="chip small-chip" data-action="adv-flag" data-k="large" aria-pressed="${a.large}">Bouteilles larges</button>
-      <button type="button" class="chip small-chip" data-action="adv-flag" data-k="gift" aria-pressed="${a.gift}">Reçues en cadeau</button></div></div>
-    <p class="muted small" style="margin:0">Dans une même rubrique, plusieurs choix s’additionnent (Loire <em>ou</em> Bordeaux). Entre rubriques, ils se combinent (Loire <em>et</em> Chenin).</p>
+    ${select('Région', 'regions', names((b) => [b.region]), 'Toutes les régions')}
+    ${select('Cépage', 'grapes', names(grapesOf), 'Tous les cépages')}
+    ${select('Pays', 'countries', names((b) => [b.country]), 'Tous les pays')}
+    ${select('Millésime', 'vintages', vintages, 'Tous les millésimes', (v) => (v === 'NM' ? 'Non millésimé' : v))}
+    <div class="field"><label for="adv-large">Format</label>
+      <select class="input" id="adv-large" data-adv-flag="large"><option value="">Tous les formats</option><option value="1"${a.large ? ' selected' : ''}>Bouteilles larges uniquement</option></select></div>
+    <div class="field"><label for="adv-gift">Provenance</label>
+      <select class="input" id="adv-gift" data-adv-flag="gift"><option value="">Toutes</option><option value="1"${a.gift ? ' selected' : ''}>Reçues en cadeau</option></select></div>
     <button class="btn primary" data-action="modal-close">Voir ${n} bouteille${n > 1 ? 's' : ''}</button>
   </div></div>`;
 }
+
 function advChips() {
   const a = S.adv, out = [];
   for (const [k, label] of [['regions', ''], ['grapes', ''], ['countries', ''], ['vintages', '']]) {
@@ -1342,6 +1347,8 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.dataset?.adv) { S.adv[e.target.dataset.adv] = e.target.value ? [e.target.value] : []; S.slotFilter = null; renderFilterSheet(); return; }
+  if (e.target.dataset?.advFlag) { S.adv[e.target.dataset.advFlag] = !!e.target.value; S.slotFilter = null; renderFilterSheet(); return; }
   if (e.target.id === 'starsFilter') { S.stars = +e.target.value || null; S.slotFilter = null; renderHome(); }
   if (e.target.id === 'sortSelect') {
     try { localStorage.setItem('ma-cave-sort-' + e.target.dataset.view, e.target.value); } catch { /* ignore */ }
