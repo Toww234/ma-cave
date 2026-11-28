@@ -215,7 +215,17 @@ function stackSvg(items, z, cap = 3) {
   }
   const wallFirst = z === 'g' ? (p, q) => p.x - q.x : z === 'd' ? (p, q) => q.x - p.x : (p, q) => p.x - q.x;
   spots.sort((p, q) => (q.y - p.y) > 0.01 ? 1 : (p.y - q.y) > 0.01 ? -1 : wallFirst(p, q));
-  const used = spots.slice(0, shown.length);
+  let used = spots.slice(0, shown.length);
+  // Triangles de 3 normales (cas courant) : placement validé, posé par le bas
+  const fixed = cap === 3 && fixedLayout(z, shown, R, B, STROKE + M);
+  if (fixed) {
+    let out = '';
+    fixed.forEach(({ u, v, r, it }) => {
+      const [x, y] = toXY(u, v);
+      out += bottleSvg(x, y, r, it);
+    });
+    return out;
+  }
   // Haut / bas : une rangée incomplète est recentrée (une bouteille seule se pose au milieu)
   if (z === 't' || z === 'b') {
     const rows = {};
@@ -228,15 +238,60 @@ function stackSvg(items, z, cap = 3) {
   let out = '';
   shown.forEach((it, i) => {
     const { x, y } = used[i];
-    const rr = R * (it.large ? LARGE : NORMAL);
-    out += `<g class="bt${it.isNew ? ' new' : ''}${it.large ? ' lg' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
-      + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
+    out += bottleSvg(x, y, R * (it.large ? LARGE : NORMAL), it);
   });
   if (items.length > MAX_SHOWN) {
     const [x, y] = toXY(L / 2, L / 2 - 9);
     out += `<text class="bt-more" x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle">+${items.length - MAX_SHOWN}</text>`;
   }
   return out;
+}
+
+function bottleSvg(x, y, rr, it) {
+  return `<g class="bt${it.isNew ? ' new' : ''}${it.large ? ' lg' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
+    + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
+}
+
+/**
+ * Placement fixe pour un triangle de 3 normales (repère local : u le long du bord du cube, 46 = milieu ;
+ * v = distance au bord du cube, la pointe du X est à v = 46). Retourne null si le cas n'est pas prévu.
+ *  - 1 bouteille : au point le plus bas (pointe du X en haut, fond au milieu en bas, bas de la paroi sur les côtés)
+ *  - 2 normales sur les côtés : en bas contre la paroi, puis à côté vers le milieu du X
+ *  - 2 bouteilles sinon : côte à côte en haut et en bas, l'une sur l'autre à gauche et à droite (la plus grosse en bas)
+ *  - 3 normales : pyramide contre le bord
+ */
+function fixedLayout(z, items, R, B, gap) {
+  const rn = R * 0.76, rl = R * 0.9;
+  const rad = (it) => (it.large ? rl : rn);
+  const wall = (r) => B + 0.6 + r;
+  const lowT = (u, r) => Math.min(46, 46 - Math.abs(u - 46) - SQRT2 * (r + gap));
+  const side = z === 'g' || z === 'd';
+  if (items.length === 3) {
+    if (items.some((it) => it.large)) return null;
+    // en bas d'abord, puis vers le centre, puis le reste
+    const spots = [[46 - R, B + R], [46 + R, B + R], [46, B + R + SQRT3 * R]];
+    const order = z === 't' ? [2, 0, 1] : side ? [1, 2, 0] : [0, 1, 2];
+    return items.map((it, i) => ({ u: spots[order[i]][0], v: spots[order[i]][1], r: rn, it }));
+  }
+  if (items.length === 1) {
+    const it = items[0], r = rad(it);
+    if (z === 'b') return [{ u: 46, v: wall(r), r, it }];
+    if (z === 't') return [{ u: 46, v: lowT(46, r), r, it }];
+    return [{ u: 46 + (it.large ? rl : R), v: wall(r), r, it }];
+  }
+  if (items.length !== 2) return null;
+  if (side && !items.some((it) => it.large)) {
+    return [{ u: 46 + R, v: wall(rn), r: rn, it: items[0] }, { u: 46, v: B + R + SQRT3 * R, r: rn, it: items[1] }];
+  }
+  const pair = [...items].sort((a, b) => (b.large ? 1 : 0) - (a.large ? 1 : 0));
+  const [r0, r1] = pair.map(rad);
+  const d = (r0 + r1 + 0.4) / 2;
+  if (side) return [{ u: 46 + d, v: wall(r0), r: r0, it: pair[0] }, { u: 46 - d, v: wall(r1), r: r1, it: pair[1] }];
+  const us = [46 - d, 46 + d];
+  return pair.map((it, i) => {
+    const r = i ? r1 : r0;
+    return { u: us[i], v: z === 'b' ? wall(r) : lowT(us[i], r), r, it };
+  });
 }
 
 /**
