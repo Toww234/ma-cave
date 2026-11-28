@@ -8,7 +8,7 @@ export const TYPES = {
   cubes: {
     label: 'Meuble à cubes en X',
     desc: 'Cubes avec croisillons : 4 triangles par cube (haut, bas, gauche, droite).',
-    defaults: { rows: 2, cols: 3 },
+    defaults: { rows: 2, cols: 3, zoneMax: 3 },
   },
   grille: {
     label: 'Cave à vin / portant / étagère',
@@ -24,7 +24,7 @@ export const TYPES = {
 
 // Modèles proposés à la création (inspirés des rangements de départ).
 export const TEMPLATES = [
-  { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3 } },
+  { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3, zoneMax: 3 } },
   { name: 'Cave à vin', type: 'grille', config: { rows: 7, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' } },
   { name: 'Casier bois', type: 'losanges', config: { rowCounts: [3, 2, 3] } },
   { name: 'Portant mural', type: 'grille', config: { rows: 3, cols: 3, style: 'portant', rowLabel: 'Rang', lastRowLabel: '' } },
@@ -81,6 +81,14 @@ export function slotKeys(storage) {
 }
 
 /** Une place = une bouteille (grilles, losanges) ; un triangle de cube en accepte plusieurs. */
+/** Encombrement d'une bouteille : normale = 2, large (Bourgogne, gros flacon) = 3 → 2 larges = 3 normales. */
+export const FORMATS = { standard: 'Normale', large: 'Large' };
+export function bottleUnits(b) { return b?.format === 'large' ? 3 : 2; }
+/** Capacité d'un triangle de cube, en unités (bouteilles normales × 2). */
+export function zoneCapacity(storage) { return Math.max(1, parseInt(cfg(storage).zoneMax, 10) || 3) * 2; }
+/** Unités déjà occupées sur un emplacement par une liste de bouteilles (une entrée par bouteille physique). */
+export function unitsOf(list) { return (list || []).reduce((n, b) => n + bottleUnits(b), 0); }
+
 export function isMulti(storage) {
   return storage.type === 'cubes';
 }
@@ -198,11 +206,16 @@ export function renderPlan(storage, bottles, opts = {}) {
           const n = (occ[key] || []).length;
           const sel = selected.get(key) || 0;
           const cls = ['zone', `z-${z}`, 'plan-slot'];
-          if (n) cls.push('filled');
+          if (n || sel) cls.push('filled');
+          if (unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage)) cls.push('full');
           if (hits.has(key)) cls.push('hit');
           if (sel) cls.push('sel');
-          const text = sel ? `+${sel}${n ? ` (${n})` : ''}` : n || '–';
-          const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}`;
+          // Une pastille par bouteille, couleur = type de vin ; les bouteilles larges sont plus grosses.
+          const MAX = 6;
+          const dots = (occ[key] || []).map((b) => `<span class="bdot${b.format === 'large' ? ' lg' : ''}" style="background:var(--${b.color || 'rouge'})"></span>`);
+          for (let i = 0; i < sel; i++) dots.push(`<span class="bdot new${opts.selectedFormat === 'large' ? ' lg' : ''}" style="background:var(--${opts.selectedColor || 'rouge'})"></span>`);
+          const text = dots.length ? dots.slice(0, MAX).join('') + (dots.length > MAX ? `<span class="bmore">+${dots.length - MAX}</span>` : '') : '<span class="bnone">–</span>';
+          const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}${cls.includes('full') ? ' (plein)' : ''}`;
           html += `<${tag} class="${cls.join(' ')}" data-slot="${key}" aria-label="${esc(aria)}">${text}</${endTag}>`;
         }
         html += '</div>';
@@ -258,7 +271,7 @@ export function renderPlan(storage, bottles, opts = {}) {
 
 export function describeStorage(storage) {
   const c = cfg(storage);
-  if (storage.type === 'cubes') return `${c.rows * c.cols} cubes à croisillons`;
+  if (storage.type === 'cubes') return `${c.rows * c.cols} cubes · ${c.zoneMax || 3} max par triangle`;
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
   if (storage.type === 'losanges') { const rc = rowCounts(c); const t = topSlots(c); return `${sum(rc)} alvéoles (${rc.join('-')})${t ? ` + ${t} dessus` : ''}`; }
   return '';

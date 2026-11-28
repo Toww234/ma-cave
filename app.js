@@ -2,7 +2,7 @@
 import { createStore } from './store.js';
 import { REGIONS, GRAPES } from './lists.js';
 import {
-  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, isMulti, describeStorage, capacity,
+  COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, isMulti, describeStorage, capacity,
 } from './storages.js';
 
 const YEAR = new Date().getFullYear();
@@ -244,6 +244,7 @@ function homeBody() {
     if (S.slotFilter) hits.add(S.slotFilter);
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
       ${renderPlan(st, S.bottles, { hits, interactive: true })}
+      <div class="legend">${Object.entries(COLORS).map(([k, l]) => `<span>${colorDot(k)}${l}</span>`).join('')}</div>
       <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En bordeaux : ce qui correspond à votre recherche.' : ''}</p></section>`;
   }
   if (S.slotFilter && st) {
@@ -281,7 +282,7 @@ function renderBottle(id) {
   const status = drinkStatus(b);
   const facts = [
     ['Appellation', b.appellation], ['Domaine', b.producer], ['Région', [b.region, b.country].filter(Boolean).join(', ')],
-    ['Cépages', b.grapes], ['Prix', b.price ? `${Number(b.price).toLocaleString('fr-FR')} €` : ''],
+    ['Cépages', b.grapes], ['Format', b.format === 'large' ? 'Large' : ''], ['Prix', b.price ? `${Number(b.price).toLocaleString('fr-FR')} €` : ''],
     ['Ajoutée le', b.created_at ? new Date(b.created_at).toLocaleDateString('fr-FR') : ''],
   ].filter(([, v]) => v);
   const sugg = b.drink_from || b.drink_until || b.pairings?.length || b.serving_temp;
@@ -388,7 +389,7 @@ function newForm(b) {
   if (b) return { ...b, vintage: b.vintage ?? '', price: b.price ?? '', slots: [...(b.slots || [])], pairings: [...(b.pairings || [])], sources: [...(b.sources || [])], auto: new Set(), editSugg: false };
   const lastStorage = localStorage.getItem('ma-cave-last-storage');
   return {
-    name: '', producer: '', appellation: '', region: '', country: '', color: 'rouge', vintage: '', grapes: '', quantity: 1,
+    name: '', format: 'standard', producer: '', appellation: '', region: '', country: '', color: 'rouge', vintage: '', grapes: '', quantity: 1,
     storage_id: storageById(lastStorage) ? lastStorage : S.storages[0]?.id || null, slots: [],
     drink_from: null, drink_until: null, pairings: [], serving_temp: '', price: '', notes: '', photo: '', sources: [],
     auto: new Set(), analyzing: false, analyzeError: '', analyzed: false, editSugg: false,
@@ -431,6 +432,9 @@ function renderForm() {
       <div class="field"><span class="label" id="qtyLbl">Quantité</span><div class="stepper" role="group" aria-labelledby="qtyLbl">
         <button type="button" data-action="qty" data-v="-1" aria-label="Une de moins">−</button><span id="qtyVal">${f.quantity}</span>
         <button type="button" data-action="qty" data-v="1" aria-label="Une de plus">+</button></div></div></div>
+    <fieldset class="field"><legend>Format de bouteille</legend>
+      <div class="pills">${Object.entries(FORMATS).map(([k, l]) => `<button type="button" class="chip" data-action="f-format" data-v="${k}" aria-pressed="${(f.format || 'standard') === k}">${l}</button>`).join('')}</div>
+      <span class="muted small">« Large » : bouteille ventrue (type Bourgogne) ou gros flacon. Elle prend plus de place dans les triangles.</span></fieldset>
     <div class="grid-2">${regionField()}${fieldInput('country', 'Pays')}</div>
     ${grapesField()}
     <div class="grid-2">${fieldInput('price', 'Prix (€)', { attrs: 'inputmode="decimal"' })}</div>
@@ -453,7 +457,7 @@ function renderForm() {
       <div class="pills">${S.storages.map((s) => `<button type="button" class="chip" data-action="f-storage" data-v="${esc(s.id)}" aria-pressed="${f.storage_id === s.id}">${esc(s.name)}</button>`).join('')}
         <button type="button" class="chip" data-action="f-storage" data-v="" aria-pressed="${!st}">Pas rangée</button></div>
       ${st ? `<p class="muted small" style="margin:0">${isMulti(st) ? 'Touchez un triangle autant de fois qu’il y a de bouteilles dedans.' : 'Touchez les places libres (pointillés) où vous posez les bouteilles.'}</p>
-        ${renderPlan(st, S.bottles, { interactive: true, selected: countMap(f.slots), ignoreBottleId: f.id })}
+        ${renderPlan(st, S.bottles, { interactive: true, selected: countMap(f.slots), ignoreBottleId: f.id, selectedUnits: (k) => f.slots.filter((x) => x === k).length * bottleUnits(f), selectedColor: f.color, selectedFormat: f.format })}
         <div class="sel-list">${[...countMap(f.slots)].map(([k, n]) => `<span class="sel-chip">${esc(slotLabel(st, k))}${n > 1 ? ' ×' + n : ''}<button type="button" data-action="unslot" data-v="${esc(k)}" aria-label="Retirer ${esc(slotLabel(st, k))}">×</button></span>`).join('')}</div>
         <p class="small" style="margin:0;font-weight:500">${qtyPlaced}/${f.quantity} bouteille${f.quantity > 1 ? 's' : ''} placée${qtyPlaced > 1 ? 's' : ''}</p>` : ''}
     </section>
@@ -583,7 +587,17 @@ async function saveBottle() {
   const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
   const price = parseFloat(String(f.price).replace(',', '.'));
   const st = storageById(f.storage_id);
+  if (st && isMulti(st)) {
+    const occ = occupancy(st, S.bottles.filter((b) => b.id !== f.id));
+    for (const [k, n] of countMap(f.slots)) {
+      if (unitsOf(occ[k]) + n * bottleUnits(f) > zoneCapacity(st)) {
+        toast(`Trop de bouteilles dans ${slotLabel(st, k)} (${zoneCapacity(st) / 2} normales max, une large compte pour 1,5)`, 4500);
+        return;
+      }
+    }
+  }
   const data = {
+    format: f.format === 'large' ? 'large' : 'standard',
     id: f.id, name: f.name.trim(), producer: f.producer?.trim() || null, appellation: f.appellation?.trim() || null,
     region: f.region?.trim() || null, country: f.country?.trim() || null, color: f.color, vintage: int(f.vintage),
     grapes: f.grapes?.trim() || null, quantity: Math.max(1, f.quantity), storage_id: st ? st.id : null,
@@ -605,7 +619,13 @@ async function saveBottle() {
 function formSlot(key) {
   const f = S.form, st = storageById(f.storage_id);
   if (!st) return;
-  if (isMulti(st)) f.slots.push(key);
+  if (isMulti(st)) {
+    const others = occupancy(st, S.bottles.filter((b) => b.id !== f.id))[key] || [];
+    const mine = f.slots.filter((s) => s === key).length;
+    const used = unitsOf(others) + (mine + 1) * bottleUnits(f);
+    if (used > zoneCapacity(st)) { toast(`Ce triangle est plein (${zoneCapacity(st) / 2} bouteilles normales max)`); return; }
+    f.slots.push(key);
+  }
   else if (f.slots.includes(key)) f.slots = f.slots.filter((s) => s !== key);
   else {
     const occ = occupancy(st, S.bottles.filter((b) => b.id !== f.id));
@@ -666,7 +686,10 @@ function renderStorageEditor(id) {
   const c = f.config;
   const num = (key, label, min, max) => `<div class="field"><label for="sc-${key}">${label}</label><input class="input" type="number" inputmode="numeric" id="sc-${key}" data-sc="${key}" min="${min}" max="${max}" value="${esc(c[key])}"></div>`;
   let dims = '';
-  if (f.type === 'cubes') dims = `<div class="grid-2">${num('rows', 'Rangées de cubes', 1, 10)}${num('cols', 'Cubes par rangée', 1, 10)}</div>`;
+  if (f.type === 'cubes') dims = `<div class="grid-2">${num('rows', 'Rangées de cubes', 1, 10)}${num('cols', 'Cubes par rangée', 1, 10)}</div>
+    <div class="field"><label for="sc-zoneMax">Bouteilles max par triangle (format normal)</label>
+      <input class="input" type="number" inputmode="numeric" id="sc-zoneMax" data-sc="zoneMax" min="1" max="12" value="${esc(c.zoneMax || 3)}" style="max-width:160px">
+      <span class="muted small">Une bouteille large compte pour 1,5 : avec 3, un triangle tient 3 normales, 2 larges, ou 1 large + 1 normale.</span></div>`;
   if (f.type === 'grille') dims = `<div class="grid-2">${num('rows', 'Nombre de rangées', 1, 20)}${num('cols', 'Places par rangée', 1, 12)}</div>
     <div class="grid-2"><div class="field"><label for="sc-rowLabel">Nom d’une rangée</label><input class="input" id="sc-rowLabel" data-sc="rowLabel" value="${esc(c.rowLabel)}" placeholder="Clayette, Rang…"></div>
     <div class="field"><label for="sc-last">Nom de la dernière (facultatif)</label><input class="input" id="sc-last" data-sc="lastRowLabel" value="${esc(c.lastRowLabel || '')}" placeholder="Fond"></div></div>
@@ -694,7 +717,7 @@ function renderStorageEditor(id) {
 }
 
 function clampConfig(f) {
-  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12] };
+  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12], zoneMax: [1, 12] };
   for (const [k, [a, b]] of Object.entries(lim)) {
     if (k in f.config) f.config[k] = Math.min(b, Math.max(a, parseInt(f.config[k], 10) || a));
   }
@@ -742,6 +765,7 @@ const actions = {
     if (!confirm('Supprimer définitivement cette fiche ? (Pour une bouteille bue, utilisez plutôt « On l’a bue ».)')) return;
     await S.store.deleteBottle(el.dataset.id); await loadData(); toast('Fiche supprimée'); go('#/');
   },
+  'f-format': (el) => { S.form.format = el.dataset.v; renderForm(); },
   'f-color': (el) => { S.form.color = el.dataset.v; S.form.auto.delete('color'); renderForm(); },
   qty: (el) => {
     const f = S.form; f.quantity = Math.max(1, Math.min(999, f.quantity + Number(el.dataset.v)));

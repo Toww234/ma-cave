@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { TEMPLATES } from './storages.js';
 
-const BOTTLE_FIELDS = ['name', 'producer', 'appellation', 'region', 'country', 'color', 'vintage', 'grapes', 'quantity',
+const BOTTLE_FIELDS = ['name', 'format', 'producer', 'appellation', 'region', 'country', 'color', 'vintage', 'grapes', 'quantity',
   'storage_id', 'slots', 'drink_from', 'drink_until', 'pairings', 'serving_temp', 'price', 'notes', 'photo', 'sources'];
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));

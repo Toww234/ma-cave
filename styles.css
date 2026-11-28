@@ -232,9 +232,9 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .scan-actions .btn svg { width: 20px; height: 20px; }
 .photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 /* Places sur le dessus du casier : creux en V entre les alvéoles du haut */
-.l-row.l-top { margin-bottom: -30px; position: relative; z-index: 1; }
+.l-row.l-top { margin-bottom: -16px; position: relative; z-index: 1; }
 .l-cell.open { border-color: transparent; }
-.small .l-row.l-top { margin-bottom: -18px; }
+.small .l-row.l-top { margin-bottom: -10px; }
 
 /* Listes déroulantes avec saisie libre */
 .combo { position: relative; }
@@ -249,3 +249,25 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .loc-line:last-of-type { border-bottom: 0; }
 .loc-line .muted { flex: 1; min-width: 0; }
 .loc-n { font-family: Outfit, sans-serif; font-weight: 600; }
+
+/* Triangle plein */
+.zone.full { box-shadow: 0 0 0 2px #E0A030; }
+.zone.full.hit { box-shadow: 0 0 0 3px #F3C3CE; }
+
+/* Bouteilles dessinées dans les triangles */
+.zone { height: auto; min-height: 24px; min-width: 24px; flex-wrap: wrap; gap: 2px; max-width: 46%; padding: 3px; border-radius: 12px; background: transparent !important; color: #9A959C; }
+.zone.z-g, .zone.z-d { flex-direction: column; max-height: 62%; max-width: none; }
+.zone.filled { background: transparent; }
+.zone.full { box-shadow: 0 0 0 2px #E0A030; }
+.zone.hit { background: rgba(122,30,51,.55) !important; box-shadow: 0 0 0 3px #F3C3CE; }
+.zone.sel { box-shadow: 0 0 0 2px #2E7D4F; }
+.bdot { width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0; box-shadow: inset 0 0 0 2px rgba(0,0,0,.28), 0 0 0 1px rgba(255,255,255,.35); }
+.bdot.lg { width: 19px; height: 19px; }
+.bdot.new { outline: 2px dashed #7BD39C; outline-offset: 1px; }
+.bmore { font-size: 10px; font-weight: 700; color: #fff; }
+.bnone { color: #8C8790; }
+.small .bdot { width: 8px; height: 8px; }
+.small .bdot.lg { width: 10px; height: 10px; }
+.small .zone { padding: 1px; gap: 1px; min-width: 0; height: auto; }
+.zone.z-t, .zone.z-b { width: max-content; max-width: 66%; }
+.zone.z-g, .zone.z-d { height: max-content; }
