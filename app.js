@@ -49,6 +49,28 @@ function toast(msg, ms = 2600) {
   setTimeout(() => t.remove(), ms);
 }
 
+/** Fenêtre de confirmation aux couleurs de l'appli. Renvoie une promesse : true = confirmé. */
+function confirmDialog({ title, text = '', ok = 'Confirmer', cancel = 'Annuler', danger = false }) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-back dlg-back';
+    wrap.innerHTML = `<div class="modal dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgD">
+      <span class="dlg-ico${danger ? ' danger' : ''}" aria-hidden="true">${danger ? '!' : '?'}</span>
+      <h2 id="dlgT">${esc(title)}</h2>${text ? `<p id="dlgD">${esc(text)}</p>` : ''}
+      <div class="dlg-actions"><button type="button" class="btn ${danger ? 'danger-fill' : 'primary'}" data-r="1">${esc(ok)}</button>
+      <button type="button" class="btn" data-r="0">${esc(cancel)}</button></div></div>`;
+    const onKey = (e) => { if (e.key === 'Escape') done(false); };
+    function done(v) { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(v); }
+    wrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) done(b.dataset.r === '1'); else if (e.target === wrap) done(false);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-r="0"]').focus();
+  });
+}
+
 function drinkStatus(b) {
   if (b.drink_until && b.drink_until < YEAR) return { key: 'past', label: 'À boire vite' };
   if (b.drink_until && b.drink_until <= YEAR + 1) return { key: 'soon', label: 'À boire bientôt' };
@@ -144,9 +166,16 @@ async function route() {
   const h = location.hash || '#/';
   if (isEditHash(S.lastHash) && h !== S.lastHash) {
     const msg = unsavedMessage();
-    if (msg && !confirm(`Quitter sans enregistrer ?\n${msg}`)) { S.restoring = true; location.hash = S.lastHash; return; }
+    if (msg && !S.leaveOK) {
+      const target = h;
+      S.restoring = true; location.hash = S.lastHash; // on reste sur la saisie pendant la question
+      confirmDialog({ title: 'Quitter sans enregistrer ?', text: msg, ok: 'Quitter', cancel: 'Continuer la saisie', danger: true })
+        .then((leave) => { if (leave) { S.leaveOK = true; location.hash = target; } });
+      return;
+    }
     S.form = null; S.sform = null;
   }
+  S.leaveOK = false;
   S.lastHash = h;
   modalRoot.innerHTML = '';
   if (S.store.mode === 'supabase' && !S.user) return renderLogin();
@@ -347,7 +376,7 @@ function renderBottle(id) {
 
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour à la cave">${I.back}</a><span style="flex:1"></span>
-    ${canWrite() ? `<a class="icon-btn ghost" href="#/edit/${esc(b.id)}" aria-label="Modifier la fiche">${I.edit}</a>` : ''}</div>
+    ${canWrite() ? `<a class="icon-btn ghost" href="#/edit/${esc(b.id)}" aria-label="Modifier la fiche">${I.edit}</a>` : ''}<a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <div class="page" style="padding-top:4px">
     <div class="hero">
       ${b.photo ? `<img class="hero-photo" src="${esc(b.photo)}" alt="Étiquette" style="box-shadow: 0 0 0 4px var(--${esc(b.color || 'rouge')})">` : '<div class="hero-photo">Pas de photo</div>'}
@@ -477,7 +506,7 @@ function renderForm() {
         </div></div>`;
   const qtyPlaced = f.slots.length;
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
+  <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <form class="page" id="bottleForm" style="padding-top:4px" novalidate>
     ${scan}
     ${f.analyzeError ? `<div class="notice error">${esc(f.analyzeError)}</div>` : ''}
@@ -701,7 +730,7 @@ function renderSettings() {
   const byColor = Object.keys(COLORS).map((k) => [k, total(S.bottles.filter((b) => b.color === k))]);
   const soon = total(S.bottles.filter((b) => { const s = drinkStatus(b); return s && s.key !== 'wait'; }));
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour">${I.back}</a><h1>Réglages</h1></div>
+  <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour">${I.back}</a><h1>Réglages</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <div class="page" style="padding-top:4px">
     <section class="card"><h2>En un coup d’œil</h2>
       <div class="stat-grid">
@@ -833,7 +862,7 @@ function renderStorageEditor(id) {
     <button type="button" class="chip" data-action="sc-top" aria-pressed="${!!c.topExtra}" style="align-self:flex-start">Places sur le dessus (dans les creux du haut)</button>`;
 
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <div class="page" style="padding-top:4px">
     ${!f.id ? `<div class="field"><span class="label">Partir d’un modèle</span><div class="pills">${TEMPLATES.map((t, i) => `<button type="button" class="chip" data-action="sc-template" data-v="${i}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}
     <div class="field"><label for="sf-name">Nom</label><input class="input" id="sf-name" data-sf="name" value="${esc(f.name)}" placeholder="ex. Meuble du salon"></div>
@@ -882,7 +911,7 @@ function renderHistory() {
       <br><span class="muted small">${fmt(a.at)}</span></span></div>`;
   }).join('') : `<p class="empty">${S.store.mode === 'demo' ? 'Le journal des modifications est disponible dans la version partagée.' : 'Aucune modification enregistrée pour l’instant.'}</p>`;
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <nav class="tabs" aria-label="Historique">
     <button class="tab" data-action="hist-tab" data-v="drinks" aria-pressed="${tab === 'drinks'}">Dégustations</button>
     <button class="tab" data-action="hist-tab" data-v="activity" aria-pressed="${tab === 'activity'}">Modifications</button>
@@ -912,7 +941,7 @@ const actions = {
   'drink-rate': (el) => { const n = +el.dataset.v; S.drink.rating = S.drink.rating === n ? 0 : n; renderDrink(); },
   'drink-confirm': () => confirmDrink(),
   'delete-bottle': async (el) => {
-    if (!confirm('Supprimer définitivement cette fiche ? (Pour une bouteille bue, utilisez plutôt « On l’a bue ».)')) return;
+    if (!(await confirmDialog({ title: 'Supprimer cette fiche ?', text: 'Elle sera définitivement effacée. Pour une bouteille que vous avez bue, utilisez plutôt « On l’a bue ».', ok: 'Supprimer', danger: true }))) return;
     await S.store.deleteBottle(el.dataset.id); await loadData(); toast('Fiche supprimée'); go('#/');
   },
   'f-format': (el) => { S.form.format = el.dataset.v; renderForm(); },
@@ -945,7 +974,9 @@ const actions = {
   'user-remove': async () => {
     const m = S.members.find((x) => x.user_id === S.userEdit);
     const me = m.user_id === S.user?.id;
-    if (!confirm(me ? 'Vous retirer de cette cave ? Vous n’y aurez plus accès.' : `Retirer ${m.display_name || m.email} de la cave ? Son compte sera supprimé et ne pourra plus se connecter.`)) return;
+    if (!(await confirmDialog(me
+      ? { title: 'Vous retirer de cette cave ?', text: 'Vous n’y aurez plus accès.', ok: 'Me retirer', danger: true }
+      : { title: `Retirer ${m.display_name || m.email} ?`, text: 'Son compte sera supprimé et ne pourra plus se connecter.', ok: 'Retirer', danger: true }))) return;
     try {
       await S.store.removeMember(m.user_id);
       modalRoot.innerHTML = ''; S.userEdit = null;
@@ -984,7 +1015,7 @@ const actions = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `ma-cave-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   },
-  'reset-demo': async () => { if (!confirm('Effacer les données de démo ?')) return; await S.store.resetDemo(); await loadData(); go('#/'); },
+  'reset-demo': async () => { if (!(await confirmDialog({ title: 'Réinitialiser la démo ?', text: 'Les bouteilles et rangements de démonstration seront remis à zéro.', ok: 'Réinitialiser', danger: true }))) return; await S.store.resetDemo(); await loadData(); go('#/'); },
   'sc-template': (el) => { const t = TEMPLATES[+el.dataset.v]; S.sform = { name: t.name, type: t.type, config: { ...t.config } }; renderStorageEditor('new'); },
   'sc-type': (el) => { S.sform.type = el.dataset.v; S.sform.config = { ...TYPES[el.dataset.v].defaults }; renderStorageEditor(S.sform.id || 'new'); },
   'sc-top': () => { S.sform.config.topExtra = !S.sform.config.topExtra; renderStorageEditor(S.sform.id || 'new'); },
@@ -997,7 +1028,7 @@ const actions = {
   },
   'delete-storage': async () => {
     const f = S.sform, n = total(S.bottles.filter((b) => b.storage_id === f.id));
-    if (!confirm(n ? `Supprimer « ${f.name} » ? Ses ${n} bouteilles passeront dans « Non rangées ».` : `Supprimer « ${f.name} » ?`)) return;
+    if (!(await confirmDialog({ title: `Supprimer « ${f.name} » ?`, text: n ? `Ses ${n} bouteilles passeront dans « Non rangées ».` : 'Ce rangement est vide.', ok: 'Supprimer', danger: true }))) return;
     await S.store.deleteStorage(f.id); S.sform = null; await loadData(); toast('Rangement supprimé'); go('#/settings');
   },
 };

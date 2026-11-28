@@ -284,3 +284,20 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .act-create .act-ico { background: #E3F1E8; color: #1D5A37; }
 .act-delete .act-ico { background: #FBE4E2; color: #8C1D18; }
 .act-drink .act-ico { background: var(--accent-soft); }
+
+/* Bouton Accueil bien visible */
+.icon-btn.home-btn { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(122,30,51,.25); }
+.icon-btn.home-btn svg { width: 22px; height: 22px; }
+
+/* Fenêtres de confirmation */
+.dlg-back { align-items: center; padding: 20px; z-index: 70; animation: dlgFade .15s ease-out; }
+.modal.dialog { border-radius: 22px; max-width: 420px; text-align: center; align-items: center; padding: 26px 22px 20px; }
+.modal.dialog h2 { font-size: 21px; }
+.modal.dialog p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.dlg-ico { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: Outfit, sans-serif; font-size: 26px; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
+.dlg-ico.danger { background: #FBE4E2; color: #B3261E; }
+.dlg-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 4px; }
+.dlg-actions .btn { width: 100%; }
+.btn.danger-fill { background: #B3261E; border-color: #B3261E; color: #fff; }
+@keyframes dlgFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dlg-back { animation: none; } }
