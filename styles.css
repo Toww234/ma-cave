@@ -395,3 +395,13 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .cubes .cube button.zone.z-g::before { clip-path: polygon(0 0, 0 100%, 50% 50%); }
 .cubes .cube button.zone.z-d::before { clip-path: polygon(100% 0, 100% 100%, 50% 50%); }
 .cubes .cube .zone .pyr { position: relative; z-index: 1; }
+
+/* Bouteilles larges : plus grosses que les normales. Le mini-plan de la fiche a la même largeur que celui de l'accueil : mêmes tailles. */
+.cubes .pyr.k1 .bdot.lg, .cubes .pyr.k2 .bdot.lg { width: 23px; height: 23px; }
+.cubes .pyr.k3 .bdot.lg { width: 17px; height: 17px; }
+.cubes.small .pyr.k1 .bdot, .cubes.small .pyr.k2 .bdot { width: 19px; height: 19px; }
+.cubes.small .pyr.k1 .bdot.lg, .cubes.small .pyr.k2 .bdot.lg { width: 23px; height: 23px; }
+.cubes.small .pyr.k3 .bdot { width: 14px; height: 14px; }
+.cubes.small .pyr.k3 .bdot.lg { width: 17px; height: 17px; }
+.cubes.small .pyr, .cubes.small .pyr-row { gap: 2px; }
+@media (min-width: 480px) { .cubes .pyr.k1 .bdot.lg, .cubes .pyr.k2 .bdot.lg { width: 32px; height: 32px; } }
