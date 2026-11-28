@@ -179,6 +179,21 @@ export function occupancy(storage, bottles) {
 }
 
 /**
+ * Range des pastilles en pyramide qui suit la forme du triangle :
+ * la rangée la plus longue est contre le bord extérieur de la case (en bas pour le triangle du bas, etc.).
+ */
+function pyramid(dots, z) {
+  let k = 1;
+  while ((k * (k + 1)) / 2 < dots.length) k++;
+  const rows = [];
+  let i = 0;
+  for (let size = k; size >= 1 && i < dots.length; size--) { rows.push(dots.slice(i, i + size)); i += size; }
+  // rows[0] = rangée la plus longue (contre le bord) ; on l'affiche du bord vers le centre
+  const ordered = z === 't' || z === 'g' ? rows : rows.slice().reverse();
+  return `<span class="pyr pyr-${z}">${ordered.map((r) => `<span class="pyr-row">${r.join('')}</span>`).join('')}</span>`;
+}
+
+/**
  * Dessine le plan d'un rangement.
  * opts.hits : Set de clés à mettre en évidence (recherche / bouteille affichée)
  * opts.selected : Map clé -> nombre (choix d'emplacement dans le formulaire)
@@ -196,29 +211,30 @@ export function renderPlan(storage, bottles, opts = {}) {
   const endTag = opts.interactive ? 'button' : 'span';
 
   if (storage.type === 'cubes') {
+    // Triangles dans un carré de 100 × 100 (légèrement en retrait pour que le contour se voie)
+    const TRI = { t: '6,4 94,4 50,47', b: '6,96 94,96 50,53', g: '4,6 4,94 47,50', d: '96,6 96,94 53,50' };
     let html = `<div class="cubes${small}" style="grid-template-columns: repeat(${c.cols}, minmax(0, 1fr))">`;
     for (let r = 0; r < c.rows; r++) {
       for (let k = 0; k < c.cols; k++) {
         const cube = `${letter(r)}${k + 1}`;
-        html += `<div class="cube"><svg class="x" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M3 3L97 97M97 3L3 97" stroke="#15151A" stroke-width="2.5"/></svg><span class="cube-label">${cube}</span>`;
+        let shapes = '', zones = '';
         for (const z of ZONES) {
           const key = `${cube}-${z}`;
           const n = (occ[key] || []).length;
           const sel = selected.get(key) || 0;
-          const cls = ['zone', `z-${z}`, 'plan-slot'];
-          if (n || sel) cls.push('filled');
-          if (unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage)) cls.push('full');
-          if (hits.has(key)) cls.push('hit');
-          if (sel) cls.push('sel');
-          // Une pastille par bouteille, couleur = type de vin ; les bouteilles larges sont plus grosses.
+          const full = unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage);
+          const st = [hits.has(key) && 'hit', sel && 'sel', full && 'full'].filter(Boolean);
+          shapes += `<polygon class="tri ${st.join(' ')}" points="${TRI[z]}"/>`;
+          // Une pastille par bouteille (couleur = type de vin), empilées en triangle comme dans la case
           const MAX = 6;
           const dots = (occ[key] || []).map((b) => `<span class="bdot${b.format === 'large' ? ' lg' : ''}" style="background:var(--${b.color || 'rouge'})"></span>`);
           for (let i = 0; i < sel; i++) dots.push(`<span class="bdot new${opts.selectedFormat === 'large' ? ' lg' : ''}" style="background:var(--${opts.selectedColor || 'rouge'})"></span>`);
-          const text = dots.length ? dots.slice(0, MAX).join('') + (dots.length > MAX ? `<span class="bmore">+${dots.length - MAX}</span>` : '') : '<span class="bnone">–</span>';
-          const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}${cls.includes('full') ? ' (plein)' : ''}`;
-          html += `<${tag} class="${cls.join(' ')}" data-slot="${key}" aria-label="${esc(aria)}">${text}</${endTag}>`;
+          const shown = dots.slice(0, MAX);
+          const more = dots.length > MAX ? `<span class="bmore">+${dots.length - MAX}</span>` : '';
+          const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}${full ? ' (plein)' : ''}`;
+          zones += `<${tag} class="zone z-${z} plan-slot" data-slot="${key}" aria-label="${esc(aria)}">${shown.length ? pyramid(shown, z) + more : ''}</${endTag}>`;
         }
-        html += '</div>';
+        html += `<div class="cube"><svg class="x" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${shapes}<path d="M3 3L97 97M97 3L3 97" stroke="#15151A" stroke-width="2.5"/></svg><span class="cube-label">${cube}</span>${zones}</div>`;
       }
     }
     return html + '</div>';

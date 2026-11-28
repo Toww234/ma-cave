@@ -345,3 +345,27 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 /* Choix du tri */
 .sort-select { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); flex-shrink: 0; }
 .sort-select select { border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--ink); height: 34px; outline: none; max-width: 170px; }
+
+/* Cases de cube : zones cliquables en forme de triangle, bouteilles empilées en pyramide */
+.cube .zone { position: absolute; inset: 0; transform: none !important; min-width: 0; min-height: 0; max-width: none; max-height: none; width: auto; height: auto;
+  padding: 0; border-radius: 0; box-shadow: none !important; background: transparent !important; display: flex; gap: 0; }
+.cube .zone.z-t { clip-path: polygon(0 0, 100% 0, 50% 50%); align-items: flex-start; justify-content: center; padding-top: 9%; }
+.cube .zone.z-b { clip-path: polygon(0 100%, 100% 100%, 50% 50%); align-items: flex-end; justify-content: center; padding-bottom: 9%; }
+.cube .zone.z-g { clip-path: polygon(0 0, 0 100%, 50% 50%); align-items: center; justify-content: flex-start; padding-left: 9%; flex-direction: row; }
+.cube .zone.z-d { clip-path: polygon(100% 0, 100% 100%, 50% 50%); align-items: center; justify-content: flex-end; padding-right: 9%; flex-direction: row; }
+.pyr { display: flex; gap: 2px; align-items: center; }
+.pyr-t, .pyr-b { flex-direction: column; }
+.pyr-g, .pyr-d { flex-direction: row; }
+.pyr-row { display: flex; gap: 2px; justify-content: center; align-items: center; }
+.pyr-g .pyr-row, .pyr-d .pyr-row { flex-direction: column; }
+.cube .bmore { position: absolute; font-size: 10px; }
+.cube .z-t .bmore { top: 2%; } .cube .z-b .bmore { bottom: 2%; } .cube .z-g .bmore { left: 2%; top: 30%; } .cube .z-d .bmore { right: 2%; top: 30%; }
+.cube .tri { fill: transparent; stroke: transparent; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.cube .tri.full { stroke: #E0A030; }
+.cube .tri.hit { fill: rgba(196, 72, 100, .45); stroke: #F3C3CE; }
+.cube .tri.sel { stroke: #4CC07A; }
+.cube .tri.full.sel { stroke: #E0A030; }
+.cube svg.x { pointer-events: none; }
+.cubes.small .bdot { width: 7px; height: 7px; }
+.cubes.small .bdot.lg { width: 9px; height: 9px; }
+.cubes.small .pyr, .cubes.small .pyr-row { gap: 1px; }
