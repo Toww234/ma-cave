@@ -167,7 +167,15 @@ class SupabaseStore {
     const { data, error } = await this.sb.functions.invoke('analyze-label', { body: { image: imageBase64, mediaType: 'image/jpeg' } });
     if (error) {
       let msg = error.message;
-      try { const body = await error.context?.json?.(); if (body?.error) msg = body.error; } catch { /* ignore */ }
+      const res = error.context;
+      if (res && typeof res.text === 'function') {
+        const raw = await res.text().catch(() => '');
+        let body = null; try { body = JSON.parse(raw); } catch { /* pas du JSON */ }
+        if (body?.error) msg = body.error;
+        else if (res.status === 546 || /WORKER_LIMIT|wall clock/i.test(raw)) msg = 'la fonction a mis trop de temps à répondre. Réessayez dans un instant.';
+        else if (res.status >= 500) msg = `la fonction « analyze-label » a planté (erreur ${res.status}). Regardez Supabase › Edge Functions › analyze-label › Logs.` + (raw ? ` Détail : ${String(body?.msg || body?.message || raw).slice(0, 160)}` : '');
+        else msg = `erreur ${res.status}` + (raw ? ` : ${raw.slice(0, 160)}` : '');
+      }
       if (/Failed to send|fetch/i.test(msg)) msg = 'la fonction « analyze-label » ne répond pas. Vérifiez dans Supabase › Edge Functions qu’elle est bien déployée sous ce nom exact.';
       throw new Error('Reconnaissance impossible : ' + msg);
     }
