@@ -179,18 +179,41 @@ export function occupancy(storage, bottles) {
 }
 
 /**
- * Range des pastilles en pyramide qui suit la forme du triangle :
- * la rangée la plus longue est contre le bord extérieur de la case (en bas pour le triangle du bas, etc.).
+ * Dessine les bouteilles d'un triangle, vues de face (des ronds), empilées comme en vrai :
+ * une rangée posée contre le bord extérieur de la case, puis les suivantes dans les creux.
+ * La taille est calculée pour que la pile tienne entière dans le triangle.
+ * Repère local : base du triangle de u = 0 à u = L, hauteur v (0 = bord de la case), sommet en (L/2, L/2).
  */
-function pyramid(dots, z) {
+const SQRT2 = Math.SQRT2, SQRT3 = Math.sqrt(3);
+function stackSvg(items, z) {
+  if (!items.length) return '';
+  const L = 92, PAD = 1.5, MAX_SHOWN = 10;
+  const shown = items.slice(0, MAX_SHOWN);
   let k = 1;
-  while ((k * (k + 1)) / 2 < dots.length) k++;
-  const rows = [];
-  let i = 0;
-  for (let size = k; size >= 1 && i < dots.length; size--) { rows.push(dots.slice(i, i + size)); i += size; }
-  // rows[0] = rangée la plus longue (contre le bord) ; on l'affiche du bord vers le centre
-  const ordered = z === 't' || z === 'g' ? rows : rows.slice().reverse();
-  return `<span class="pyr pyr-${z} k${Math.min(k, 3)}">${ordered.map((r) => `<span class="pyr-row">${r.join('')}</span>`).join('')}</span>`;
+  while ((k * (k + 1)) / 2 < shown.length) k++;
+  // Plus grand rayon qui laisse tenir la rangée du haut (la plus contrainte) dans le triangle
+  const R = Math.min(11, (L / 2 - PAD) / (1 + (k - 1) * SQRT3 + SQRT2));
+  const toXY = (u, v) => ({
+    t: [4 + u, 4 + v], b: [4 + u, 96 - v], g: [4 + v, 4 + u], d: [96 - v, 4 + u],
+  }[z]);
+  let out = '', i = 0;
+  for (let row = 0; row < k && i < shown.length; row++) {
+    const count = Math.min(k - row, shown.length - i);
+    const v = PAD + R + row * SQRT3 * R;
+    for (let j = 0; j < count; j++, i++) {
+      const u = L / 2 + (j - (count - 1) / 2) * 2 * R;
+      const [x, y] = toXY(u, v);
+      const it = shown[i];
+      const rr = R * (it.large ? 0.98 : 0.84);
+      out += `<g class="bt${it.isNew ? ' new' : ''}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(1)}" style="fill:var(--${it.color})"/>`
+        + `<circle class="bt-shine" cx="${(x - rr * 0.3).toFixed(1)}" cy="${(y - rr * 0.3).toFixed(1)}" r="${(rr * 0.35).toFixed(1)}"/></g>`;
+    }
+  }
+  if (items.length > MAX_SHOWN) {
+    const [x, y] = toXY(L / 2, L / 2 - 9);
+    out += `<text class="bt-more" x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="middle">+${items.length - MAX_SHOWN}</text>`;
+  }
+  return out;
 }
 
 /**
@@ -217,24 +240,22 @@ export function renderPlan(storage, bottles, opts = {}) {
     for (let r = 0; r < c.rows; r++) {
       for (let k = 0; k < c.cols; k++) {
         const cube = `${letter(r)}${k + 1}`;
-        let shapes = '', zones = '';
+        let shapes = '', bottlesSvg = '', zones = '';
         for (const z of ZONES) {
           const key = `${cube}-${z}`;
-          const n = (occ[key] || []).length;
+          const list = occ[key] || [];
+          const n = list.length;
           const sel = selected.get(key) || 0;
-          const full = !opts.hideFull && unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage);
+          const full = !opts.hideFull && unitsOf(list) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage);
           const st = [hits.has(key) && 'hit', sel && 'sel', full && 'full'].filter(Boolean);
           shapes += `<polygon class="tri ${st.join(' ')}" points="${TRI[z]}"/>`;
-          // Une pastille par bouteille (couleur = type de vin), empilées en triangle comme dans la case
-          const MAX = 6;
-          const dots = (occ[key] || []).map((b) => `<span class="bdot${b.format === 'large' ? ' lg' : ''}" style="background:var(--${b.color || 'rouge'})"></span>`);
-          for (let i = 0; i < sel; i++) dots.push(`<span class="bdot new${opts.selectedFormat === 'large' ? ' lg' : ''}" style="background:var(--${opts.selectedColor || 'rouge'})"></span>`);
-          const shown = dots.slice(0, MAX);
-          const more = dots.length > MAX ? `<span class="bmore">+${dots.length - MAX}</span>` : '';
+          const items = list.map((b) => ({ color: b.color || 'rouge', large: b.format === 'large' }));
+          for (let i = 0; i < sel; i++) items.push({ color: opts.selectedColor || 'rouge', large: opts.selectedFormat === 'large', isNew: true });
+          bottlesSvg += stackSvg(items, z);
           const aria = `Cube ${cube}, triangle ${ZONE_NAMES[z]} : ${n} bouteille${n > 1 ? 's' : ''}${full ? ' (plein)' : ''}`;
-          zones += `<${tag} class="zone z-${z} plan-slot" data-slot="${key}" aria-label="${esc(aria)}">${shown.length ? pyramid(shown, z) + more : ''}</${endTag}>`;
+          zones += `<${tag} class="zone z-${z} plan-slot" data-slot="${key}" aria-label="${esc(aria)}"></${endTag}>`;
         }
-        html += `<div class="cube"><svg class="x" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${shapes}<path d="M3 3L97 97M97 3L3 97" stroke="#15151A" stroke-width="2.5"/></svg><span class="cube-label">${cube}</span>${zones}</div>`;
+        html += `<div class="cube"><svg class="x" viewBox="0 0 100 100" aria-hidden="true">${shapes}<path d="M3 3L97 97M97 3L3 97" stroke="#15151A" stroke-width="2.5"/>${bottlesSvg}</svg><span class="cube-label">${cube}</span>${zones}</div>`;
       }
     }
     return html + '</div>';

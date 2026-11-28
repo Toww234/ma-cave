@@ -457,3 +457,10 @@ button.note-select { font: inherit; font-size: 14px; font-weight: 500; color: va
 button.note-select.active { color: #fff; }
 button.sort-select { font: inherit; font-size: 13px; font-weight: 500; color: var(--ink); cursor: pointer; padding: 0 10px; gap: 6px; }
 button.sort-select span { white-space: nowrap; }
+
+/* Bouteilles dessinées dans le plan du meuble (SVG) */
+.cube svg.x { overflow: visible; }
+.bt circle:first-child { stroke: rgba(0,0,0,.35); stroke-width: 1.2; }
+.bt .bt-shine { fill: rgba(255,255,255,.28); }
+.bt.new circle:first-child { stroke: #4CC07A; stroke-width: 2; stroke-dasharray: 3 2; }
+.bt-more { fill: #fff; font: 700 9px Inter, sans-serif; }
