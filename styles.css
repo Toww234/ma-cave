@@ -426,3 +426,12 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .chip.active-filter { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
 .chip small { font-size: 11px; }
 .chip[aria-pressed="true"] small { color: #E8E2DD; }
+
+/* Onglets : l'onglet actif est bien visible */
+.segmented { background: #E6DED5; }
+.segmented button[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(122,30,51,.3); }
+.segmented button[aria-pressed="true"] small { opacity: .85; }
+/* Onglets des rangements : différents des filtres (onglet « à fiche ») */
+.tabs { gap: 4px; padding: 6px 12px 0; }
+.tab { height: 44px; padding: 0 14px; border-radius: 12px 12px 0 0; border: 0; border-bottom: 3px solid transparent; color: var(--muted); }
+.tab[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; border-bottom: 3px solid var(--accent); }
