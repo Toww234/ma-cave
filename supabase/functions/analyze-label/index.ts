@@ -27,7 +27,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
 class UserError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
+  status: number;
+  constructor(message: string, status = 502) { super(message); this.status = status; }
 }
 
 function prompt(year: number, withSearch: boolean) {
@@ -144,7 +145,11 @@ async function withClaude(image: string, mediaType: string) {
 
 /* ---------------- Point d'entrée ---------------- */
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'OPTIONS') {
+    // On autorise tous les en-têtes demandés par le navigateur (la bibliothèque Supabase en ajoute selon les versions).
+    const asked = req.headers.get('Access-Control-Request-Headers');
+    return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Headers': asked || CORS['Access-Control-Allow-Headers'], 'Access-Control-Max-Age': '86400' } });
+  }
   if (req.method !== 'POST') return json({ error: 'Méthode non autorisée' }, 405);
 
   const forced = (Deno.env.get('LABEL_PROVIDER') || '').toLowerCase();
