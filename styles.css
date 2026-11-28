@@ -271,3 +271,16 @@ dl.facts dd { margin: 2px 0 0; font-size: 14px; font-weight: 500; overflow-wrap:
 .small .zone { padding: 1px; gap: 1px; min-width: 0; height: auto; }
 .zone.z-t, .zone.z-b { width: max-content; max-width: 66%; }
 .zone.z-g, .zone.z-d { height: max-content; }
+
+/* Photo d'étiquette : contour et pastille à la couleur du vin */
+.thumb-wrap { position: relative; flex-shrink: 0; display: inline-flex; }
+.thumb-wrap .thumb { box-shadow: 0 0 0 3px var(--c); }
+.thumb-wrap .dot { position: absolute; right: -6px; bottom: -6px; width: 18px; height: 18px; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px rgba(0,0,0,.15); }
+
+.pill.role-admin { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pill.role-editor { background: #E3F1E8; color: #1D5A37; }
+.pill.role-reader { background: var(--soft); color: #4A4246; }
+.act-ico { width: 32px; height: 32px; border-radius: 50%; background: var(--soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 15px; }
+.act-create .act-ico { background: #E3F1E8; color: #1D5A37; }
+.act-delete .act-ico { background: #FBE4E2; color: #8C1D18; }
+.act-drink .act-ico { background: var(--accent-soft); }

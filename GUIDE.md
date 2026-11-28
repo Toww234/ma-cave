@@ -24,6 +24,8 @@ Tous les comptes sont **à ton nom** : l'appli et vos données t'appartiennent.
 | `manifest.webmanifest`, `sw.js`, `icons/` | installation sur l'écran d'accueil |
 | `supabase/schema.sql` | la base de données (étape 2) |
 | `supabase/functions/analyze-label/index.ts` | la lecture d'étiquette (étape 4) |
+| `supabase/functions/manage-users/index.ts` | la gestion des utilisateurs (étape 4c) |
+| `supabase/migration-utilisateurs.sql` | mise à jour d'une base déjà créée : utilisateurs, droits, journal (étape 4c) |
 | `GUIDE.md` | ce guide |
 
 ---
@@ -116,6 +118,15 @@ La clé reste chez Supabase : elle n'est jamais visible dans l'appli ni sur GitH
 
 ---
 
+### 4c. Installer la gestion des utilisateurs
+1. Dans **Edge Functions** › **Deploy a new function** › **Via Editor**, crée une fonction nommée exactement **`manage-users`**.
+2. Colle **tout** le contenu de `supabase/functions/manage-users/index.ts`, puis **Deploy function**.
+3. Il n'y a pas de secret à ajouter : Supabase fournit lui-même la clé d'administration à la fonction. Si l'appli affiche « Clé d'administration introuvable », ajoute dans **Secrets** un secret `SERVICE_ROLE_KEY` contenant la clé **service_role** (ou **secret**) de **Project Settings › API**. Cette clé ne doit jamais aller ailleurs, ni dans `config.js` ni sur GitHub.
+
+> **Base créée avant l'ajout des utilisateurs ?** Lance une fois `supabase/migration-utilisateurs.sql` dans **SQL Editor**. Le premier membre de chaque cave devient administrateur.
+
+---
+
 ## Étape 5 — Installer l'appli et partager la cave
 
 **Installer sur chaque téléphone** (à l'adresse GitHub Pages) :
@@ -123,9 +134,19 @@ La clé reste chez Supabase : elle n'est jamais visible dans l'appli ni sur GitH
 - **iPhone (Safari)** : bouton **Partager** › **Sur l'écran d'accueil**.
 
 **Créer les comptes :**
-1. Sur le premier téléphone : **Créer un compte**, puis **Créer notre cave**. Quatre rangements de départ sont créés : meuble à cubes, cave à vin, casier bois et portant.
-2. **Réglages** (roue dentée) › **Code d'invitation** › **Partager**.
-3. Sur le second téléphone : **Créer un compte**, puis **Rejoindre une cave**, et saisir le code.
+1. Sur le premier téléphone : **Créer un compte** (prénom, e-mail, mot de passe), puis **Créer notre cave**. Ce premier compte est **administrateur**. Quatre rangements de départ sont créés : meuble à cubes, cave à vin, casier bois et portant.
+2. **Réglages** (roue dentée) › **Utilisateurs** › **Inviter quelqu'un** › **Partager** le code.
+3. Sur le second téléphone : **Créer un compte**, puis **Rejoindre une cave**, et saisir le code. Ce compte arrive comme **utilisateur**.
+
+**Gérer les utilisateurs** (Réglages › Utilisateurs). Il existe trois niveaux d'accès :
+- **Lecture seule** : consulter les rangements et les bouteilles, la recherche et l'historique.
+- **Lecture et écriture** : en plus, ajouter, modifier, déplacer, boire et supprimer des bouteilles. C'est l'accès donné par défaut à qui rejoint la cave.
+- **Administrateur** : tout, y compris créer et modifier les rangements, renommer la cave, voir le code d'invitation et gérer les utilisateurs. Le créateur de la cave est administrateur, et il en reste toujours au moins un.
+
+Un administrateur peut toucher n'importe quel membre pour changer son nom affiché, son mot de passe ou son niveau d'accès, ou pour le **retirer de la cave**. Son compte est alors supprimé, sauf s'il fait partie d'une autre cave. L'**e-mail** sert d'identifiant de connexion : il n'est pas modifiable. Chacun peut changer son propre nom et son propre mot de passe.
+
+**Qui a fait quoi** : la fiche d'une bouteille et l'écran d'un rangement indiquent qui l'a créé(e) et qui l'a modifié(e) en dernier. **Réglages › Historique › Modifications** liste toutes les actions : ajouts, modifications (avec ce qui a changé), suppressions, bouteilles bues.
+- Une fois tous les comptes créés, tu peux bloquer les nouvelles inscriptions : **Authentication › Sign In / Providers › Allow new users to sign up** (désactivé).
 
 Les deux téléphones voient maintenant la même cave. Un ajout ou une bouteille bue d'un côté apparaît de l'autre en quelques secondes.
 

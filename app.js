@@ -20,6 +20,7 @@ const S = {
 /* Icônes                                                               */
 /* ------------------------------------------------------------------ */
 const I = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>',
@@ -96,27 +97,69 @@ function windowText(from, until) {
 }
 
 async function loadData() {
-  const [storages, bottles] = await Promise.all([S.store.listStorages(), S.store.listBottles()]);
-  S.storages = storages; S.bottles = bottles;
+  const [storages, bottles, members] = await Promise.all([
+    S.store.listStorages(), S.store.listBottles(), S.store.listMembers().catch(() => null),
+  ]);
+  S.storages = storages; S.bottles = bottles.filter((b) => (b.quantity || 0) > 0);
+  if (members) { S.members = members; S.myRole = members.find((m) => m.user_id === S.user?.id || S.store.mode === 'demo')?.role || 'reader'; }
+  else { S.members = []; S.myRole = 'admin'; } // base pas encore mise à jour : comportement d'avant
 }
+
+/* ---------- Droits ---------- */
+const ROLES = { admin: 'Administrateur', editor: 'Lecture et écriture', reader: 'Lecture seule' };
+const isAdmin = () => S.myRole === 'admin';
+const canWrite = () => S.myRole === 'admin' || S.myRole === 'editor';
+function nameOf(uid) {
+  if (!uid) return '';
+  const m = (S.members || []).find((x) => x.user_id === uid);
+  return m ? (m.user_id === S.user?.id ? 'vous' : m.display_name || m.email) : 'un ancien membre';
+}
+function byLine(createdBy, createdAt, updatedBy, updatedAt, verbCreate = 'Ajoutée') {
+  const d = (x) => new Date(x).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  const parts = [];
+  if (createdAt) parts.push(`${verbCreate}${createdBy ? ' par ' + esc(nameOf(createdBy)) : ''} le ${d(createdAt)}`);
+  if (updatedAt) parts.push(`modifié${verbCreate.endsWith('e') ? 'e' : ''}${updatedBy ? ' par ' + esc(nameOf(updatedBy)) : ''} le ${d(updatedAt)}`);
+  return parts.join(' · ');
+}
+function denied(msg = 'Votre compte est en lecture seule.') { toast(msg); go('#/'); }
 
 /* ------------------------------------------------------------------ */
 /* Routeur                                                              */
 /* ------------------------------------------------------------------ */
+const isEditHash = (h) => /^#\/(add|edit|storage)/.test(h || '');
+const snapForm = (f) => (f ? JSON.stringify({ ...f, auto: [...f.auto], analyzing: 0, analyzeError: 0, analyzed: 0, editSugg: 0 }) : '');
+
+function unsavedMessage() {
+  if (S.form && snapForm(S.form) !== S.formSnap) {
+    return S.form.id ? 'Les modifications de cette bouteille seront perdues.' : 'La bouteille en cours de création ne sera pas enregistrée.';
+  }
+  if (S.sform && JSON.stringify(S.sform) !== S.sformSnap) {
+    return S.sform.id ? 'Les modifications de ce rangement seront perdues.' : 'Le rangement en cours de création ne sera pas enregistré.';
+  }
+  return '';
+}
+
 async function route() {
-  modalRoot.innerHTML = '';
+  if (S.restoring) { S.restoring = false; return; } // retour sur la saisie après « Annuler »
   const h = location.hash || '#/';
+  if (isEditHash(S.lastHash) && h !== S.lastHash) {
+    const msg = unsavedMessage();
+    if (msg && !confirm(`Quitter sans enregistrer ?\n${msg}`)) { S.restoring = true; location.hash = S.lastHash; return; }
+    S.form = null; S.sform = null;
+  }
+  S.lastHash = h;
+  modalRoot.innerHTML = '';
   if (S.store.mode === 'supabase' && !S.user) return renderLogin();
   if (!S.cave) return renderSetup();
   const [, page, id] = h.split('/');
   window.scrollTo(0, 0);
   switch (page) {
     case 'b': return renderBottle(id);
-    case 'add': S.form = newForm(); return renderForm();
-    case 'edit': { const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); return renderForm(); }
+    case 'add': if (!canWrite()) return denied(); S.form = newForm(); S.formSnap = snapForm(S.form); return renderForm();
+    case 'edit': { if (!canWrite()) return denied(); const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); S.formSnap = snapForm(S.form); return renderForm(); }
     case 'settings': return renderSettings();
-    case 'storage': return renderStorageEditor(id);
-    case 'history': S.history = await S.store.listHistory(); return renderHistory();
+    case 'storage': if (!isAdmin()) return denied('Seuls les administrateurs modifient les rangements.'); return renderStorageEditor(id);
+    case 'history': [S.history, S.activity] = await Promise.all([S.store.listHistory(), S.store.listActivity().catch(() => [])]); return renderHistory();
     default: return renderHome();
   }
 }
@@ -135,6 +178,7 @@ function renderLogin(msg = '', isError = false) {
     <p class="muted">${signup ? 'Créez votre compte. Chacun de vous deux crée le sien, puis vous rejoignez la même cave.' : 'Connectez-vous pour retrouver votre cave.'}</p>
     ${msg ? `<div class="notice ${isError ? 'error' : 'info'}">${esc(msg)}</div>` : ''}
     <form id="loginForm" class="list-plain" style="gap:12px">
+      ${signup ? '<div class="field"><label for="uname">Prénom</label><input class="input" id="uname" autocomplete="given-name" required></div>' : ''}
       <div class="field"><label for="email">E-mail</label><input class="input" id="email" type="email" autocomplete="email" required></div>
       <div class="field"><label for="pw">Mot de passe</label><input class="input" id="pw" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="6" required></div>
       <button class="btn primary block" type="submit">${signup ? 'Créer mon compte' : 'Se connecter'}</button>
@@ -149,7 +193,7 @@ function renderLogin(msg = '', isError = false) {
     const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = signup ? 'Création du compte…' : 'Connexion…';
     try {
       if (signup) {
-        const r = await S.store.signUp(email, pw);
+        const r = await S.store.signUp(email, pw, document.getElementById('uname')?.value.trim());
         if (r.needsConfirm) { S.loginMode = 'in'; return renderLogin('Compte créé. Ouvrez le lien de confirmation reçu par e-mail, puis connectez-vous.'); }
       } else {
         await S.store.signIn(email, pw);
@@ -209,6 +253,19 @@ function filteredBottles({ ignoreTab = false } = {}) {
 }
 
 function renderHome() {
+  // On garde la position de défilement des filtres, des onglets et de la page (sinon tout revient au début)
+  const keep = {
+    chips: document.querySelector('.home-head .scroll-x')?.scrollLeft,
+    tabs: document.querySelector('nav.tabs')?.scrollLeft,
+    y: document.querySelector('.home-head') ? window.scrollY : null,
+  };
+  renderHomeInner();
+  if (keep.chips != null) document.querySelector('.home-head .scroll-x').scrollLeft = keep.chips;
+  if (keep.tabs != null) document.querySelector('nav.tabs').scrollLeft = keep.tabs;
+  if (keep.y != null) window.scrollTo(0, keep.y);
+}
+
+function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
   const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
   const chips = Object.entries(COLORS).map(([k, label]) =>
@@ -231,7 +288,7 @@ function renderHome() {
   </header>
   <nav class="tabs" aria-label="Rangements">${tabs}</nav>
   <div class="page" id="homeBody" style="padding-top:16px">${homeBody()}</div>
-  <a class="fab" href="#/add">${I.plus}Ajouter</a>`;
+  ${canWrite() ? `<a class="fab" href="#/add">${I.plus}Ajouter</a>` : ''}`;
 }
 
 function homeBody() {
@@ -264,9 +321,11 @@ function homeBody() {
 function bottleItem(b) {
   const status = drinkStatus(b);
   const sub = [b.appellation && b.appellation !== b.name ? b.appellation : b.producer, b.region].filter(Boolean).join(' · ');
-  const lead = b.photo ? `<img class="thumb" src="${esc(b.photo)}" alt="">` : colorDot(b.color, true);
+  const lead = b.photo
+    ? `<span class="thumb-wrap" style="--c: var(--${esc(b.color || 'rouge')})"><img class="thumb" src="${esc(b.photo)}" alt="">${colorDot(b.color, true)}</span>`
+    : colorDot(b.color, true);
   return `<a class="bottle" href="#/b/${esc(b.id)}">${lead}
-    <span class="bottle-main"><span class="bottle-name">${b.photo ? colorDot(b.color) + ' ' : ''}${esc(b.name)}</span>
+    <span class="bottle-main"><span class="bottle-name">${esc(b.name)}</span>
       ${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}
       <span class="pills"><span class="pill">${esc(locationText(b))}</span>${status && status.key !== 'wait' ? `<span class="pill warn">${status.label}</span>` : ''}</span></span>
     <span class="bottle-side"><span class="bottle-year">${esc(b.vintage || 'NM')}</span><span class="muted small">×${b.quantity}</span></span></a>`;
@@ -283,16 +342,15 @@ function renderBottle(id) {
   const facts = [
     ['Appellation', b.appellation], ['Domaine', b.producer], ['Région', [b.region, b.country].filter(Boolean).join(', ')],
     ['Cépages', b.grapes], ['Format', b.format === 'large' ? 'Large' : ''], ['Prix', b.price ? `${Number(b.price).toLocaleString('fr-FR')} €` : ''],
-    ['Ajoutée le', b.created_at ? new Date(b.created_at).toLocaleDateString('fr-FR') : ''],
   ].filter(([, v]) => v);
   const sugg = b.drink_from || b.drink_until || b.pairings?.length || b.serving_temp;
 
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour à la cave">${I.back}</a><span style="flex:1"></span>
-    <a class="icon-btn ghost" href="#/edit/${esc(b.id)}" aria-label="Modifier la fiche">${I.edit}</a></div>
+    ${canWrite() ? `<a class="icon-btn ghost" href="#/edit/${esc(b.id)}" aria-label="Modifier la fiche">${I.edit}</a>` : ''}</div>
   <div class="page" style="padding-top:4px">
     <div class="hero">
-      ${b.photo ? `<img class="hero-photo" src="${esc(b.photo)}" alt="Étiquette">` : '<div class="hero-photo">Pas de photo</div>'}
+      ${b.photo ? `<img class="hero-photo" src="${esc(b.photo)}" alt="Étiquette" style="box-shadow: 0 0 0 4px var(--${esc(b.color || 'rouge')})">` : '<div class="hero-photo">Pas de photo</div>'}
       <div class="hero-info">
         <span class="color-tag">${colorDot(b.color)}${COLORS[b.color] || ''}</span>
         <h1>${esc(b.name)}</h1>
@@ -312,12 +370,13 @@ function renderBottle(id) {
     ${facts.length ? `<section class="card" style="padding:4px 14px"><dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>` : ''}
     ${b.notes ? `<section class="card"><h2>Notes</h2><p style="margin:0;white-space:pre-line">${esc(b.notes)}</p></section>` : ''}
     ${b.sources?.length ? `<section class="card sources"><h2>Sources des infos</h2>${b.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</section>` : ''}
-    <button class="btn danger" data-action="delete-bottle" data-id="${esc(b.id)}">Supprimer cette fiche</button>
+    <p class="muted small" style="margin:0">${byLine(b.added_by, b.created_at, b.updated_by, b.updated_at)}</p>
+    ${canWrite() ? `<button class="btn danger" data-action="delete-bottle" data-id="${esc(b.id)}">Supprimer cette fiche</button>` : ''}
   </div>
-  <div class="bottom-bar">
+  ${canWrite() ? `<div class="bottom-bar">
     <a class="btn" href="#/edit/${esc(b.id)}">Déplacer</a>
     <button class="btn primary" data-action="drink-open" data-id="${esc(b.id)}" style="flex:1.3">On l’a bue</button>
-  </div>`;
+  </div>` : ''}`;
 }
 
 function suggestionRows(b) {
@@ -373,8 +432,7 @@ async function confirmDrink() {
   const quantity = b.quantity - 1;
   try {
     await S.store.addHistory({ name: b.name, vintage: b.vintage || null, color: b.color, appellation: b.appellation || null, rating: d.rating || null, comment: d.comment || null });
-    if (quantity <= 0) await S.store.deleteBottle(b.id);
-    else await S.store.saveBottle({ ...b, quantity, slots });
+    await S.store.saveBottle({ ...b, quantity: Math.max(0, quantity), slots: quantity <= 0 ? [] : slots });
     await loadData();
     modalRoot.innerHTML = ''; S.drink = null;
     toast(quantity <= 0 ? 'Bouteille passée dans l’historique' : `Plus que ${quantity} en stock`);
@@ -419,7 +477,7 @@ function renderForm() {
         </div></div>`;
   const qtyPlaced = f.slots.length;
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1></div>
+  <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
   <form class="page" id="bottleForm" style="padding-top:4px" novalidate>
     ${scan}
     ${f.analyzeError ? `<div class="notice error">${esc(f.analyzeError)}</div>` : ''}
@@ -654,25 +712,97 @@ function renderSettings() {
       </div></section>
 
     <section class="card"><h2>Notre cave</h2>
-      <div class="field"><label for="caveNameEdit">Nom</label><div style="display:flex;gap:8px"><input class="input" id="caveNameEdit" value="${esc(S.cave.name)}"><button class="btn" data-action="rename-cave">OK</button></div></div>
-      ${S.store.mode === 'supabase' ? `<div class="field"><span class="label">Code d’invitation pour votre partenaire</span>
-        <div style="display:flex;gap:8px;align-items:center"><span class="display" style="font-size:26px;font-weight:700;letter-spacing:3px;flex:1">${esc(S.cave.code)}</span>
-        <button class="btn" data-action="share-code">Partager</button></div>
-        <p class="muted small" style="margin:0">Il crée son compte dans l’appli, puis choisit « Rejoindre une cave » avec ce code.</p></div>` : ''}
+      ${isAdmin() ? `<div class="field"><label for="caveNameEdit">Nom</label><div style="display:flex;gap:8px"><input class="input" id="caveNameEdit" value="${esc(S.cave.name)}"><button class="btn" data-action="rename-cave">OK</button></div></div>`
+        : `<p style="margin:0"><strong>${esc(S.cave.name)}</strong></p><p class="muted small" style="margin:0">Votre accès : ${ROLES[S.myRole] || ''}</p>`}
     </section>
 
-    <section class="card"><div class="row-between"><h2>Rangements</h2><a class="link-btn" href="#/storage/new">+ Ajouter</a></div>
-      <div class="list-plain">${S.storages.map((s) => `<a class="list-item" href="#/storage/${esc(s.id)}" style="text-decoration:none">
-        <span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span></span>
-        <span class="muted small">${total(S.bottles.filter((b) => b.storage_id === s.id))}${capacity(s) ? '/' + capacity(s) : ''}</span></a>`).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
+    <section class="card" id="usersCard"><h2>Utilisateurs</h2><p class="muted" style="margin:0">Chargement…</p></section>
+
+    <section class="card"><div class="row-between"><h2>Rangements</h2>${isAdmin() ? '<a class="link-btn" href="#/storage/new">+ Ajouter</a>' : ''}</div>
+      <div class="list-plain">${S.storages.map((s) => {
+        const inner = `<span class="grow"><strong>${esc(s.name)}</strong><br><span class="muted small">${esc(TYPES[s.type]?.label || s.type)} · ${describeStorage(s)}</span></span>
+        <span class="muted small">${total(S.bottles.filter((b) => b.storage_id === s.id))}${capacity(s) ? '/' + capacity(s) : ''}</span>`;
+        return isAdmin() ? `<a class="list-item" href="#/storage/${esc(s.id)}" style="text-decoration:none">${inner}</a>` : `<div class="list-item">${inner}</div>`;
+      }).join('') || '<p class="muted">Aucun rangement.</p>'}</div>
+      ${isAdmin() ? '' : '<p class="muted small" style="margin:0">Seuls les administrateurs peuvent modifier les rangements.</p>'}
     </section>
 
-    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique des dégustations</strong><br><span class="muted small">Les bouteilles bues, avec vos notes</span></span>›</a>
+    <a class="list-item" href="#/history" style="text-decoration:none"><span class="grow"><strong>Historique</strong><br><span class="muted small">Dégustations et journal des modifications (qui a fait quoi)</span></span>›</a>
     <button class="btn" data-action="export">Télécharger une sauvegarde</button>
     ${S.store.mode === 'demo' ? `<div class="notice info">Mode démo : pour partager la cave à deux et activer la reconnaissance d’étiquette, suivez le guide d’installation (GUIDE.md).</div>
       <button class="btn danger" data-action="reset-demo">Réinitialiser la démo</button>`
       : `<p class="muted small" style="margin:0">Connecté : ${esc(S.user?.email || '')}</p><button class="btn" data-action="logout">Se déconnecter</button>`}
   </div>`;
+  loadUsers();
+}
+
+
+/* ---------- Utilisateurs ---------- */
+async function loadUsers() {
+  const card = document.getElementById('usersCard');
+  if (!card) return;
+  try {
+    S.members = await S.store.listMembers();
+    S.myRole = S.members.find((m) => m.user_id === S.user?.id || S.store.mode === 'demo')?.role || 'reader';
+  } catch (e) {
+    card.innerHTML = `<h2>Utilisateurs</h2><div class="notice error">${esc(/list_members|function/i.test(e.message) ? 'La gestion des utilisateurs n’est pas encore installée : lancez le script migration-utilisateurs.sql dans Supabase (voir le guide).' : e.message)}</div>`;
+    return;
+  }
+  renderUsersCard();
+}
+
+function renderUsersCard() {
+  const card = document.getElementById('usersCard');
+  if (!card) return;
+  const admin = S.myRole === 'admin';
+  const demo = S.store.mode === 'demo';
+  card.innerHTML = `<div class="row-between"><h2>Utilisateurs</h2><span class="muted small">Vous : ${ROLES[S.myRole] || ''}</span></div>
+    ${demo ? '<p class="muted small" style="margin:0">Disponible dans la version partagée (Supabase).</p>' : ''}
+    <div class="list-plain">${S.members.map((m) => {
+      const me = m.user_id === S.user?.id;
+      const canOpen = !demo && (admin || me);
+      const inner = `<span class="grow"><strong>${esc(m.display_name || m.email)}</strong>${me ? ' <span class="muted small">(vous)</span>' : ''}<br><span class="muted small">${esc(m.email)}</span></span>
+        <span class="pill role-${esc(m.role)}">${ROLES[m.role] || m.role}</span>`;
+      return canOpen ? `<button type="button" class="list-item" data-action="user-open" data-v="${esc(m.user_id)}" style="text-align:left">${inner}</button>` : `<div class="list-item">${inner}</div>`;
+    }).join('')}</div>
+    ${admin && !demo ? `<div class="field"><span class="label">Inviter quelqu’un</span>
+      <div style="display:flex;gap:8px;align-items:center"><span class="display" style="font-size:26px;font-weight:700;letter-spacing:3px;flex:1">${esc(S.cave.code)}</span>
+      <button class="btn" data-action="share-code">Partager</button></div>
+      <p class="muted small" style="margin:0">La personne crée son compte dans l’appli, puis choisit « Rejoindre une cave » avec ce code. Elle arrive en « Lecture et écriture » : vous pouvez changer son accès ensuite.</p></div>` : ''}`;
+}
+
+function renderUserModal() {
+  const m = S.members.find((x) => x.user_id === S.userEdit);
+  if (!m) { modalRoot.innerHTML = ''; return; }
+  const me = m.user_id === S.user?.id;
+  const admin = S.myRole === 'admin';
+  modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="userTitle">
+    <h2 id="userTitle">${esc(m.display_name || m.email)}${me ? ' (vous)' : ''}</h2>
+    <p class="muted small" style="margin:0">Identifiant de connexion : <strong>${esc(m.email)}</strong> (non modifiable)</p>
+    <div class="field"><label for="uName">Nom affiché</label>
+      <div style="display:flex;gap:8px"><input class="input" id="uName" value="${esc(m.display_name || '')}"><button class="btn" data-action="user-name">OK</button></div></div>
+    <div class="field"><label for="uPw">Nouveau mot de passe</label>
+      <div style="display:flex;gap:8px"><input class="input" id="uPw" type="password" minlength="6" autocomplete="new-password" placeholder="6 caractères minimum"><button class="btn" data-action="user-pw">Changer</button></div>
+      ${!me ? '<span class="muted small">Communiquez-le ensuite à la personne : elle pourra le changer elle-même.</span>' : ''}</div>
+    ${admin ? `<fieldset class="field"><legend>Rôle</legend><div class="pills">
+      ${Object.entries(ROLES).reverse().map(([k, l]) => `<button type="button" class="chip" data-action="user-role" data-v="${k}" aria-pressed="${m.role === k}">${l}</button>`).join('')}</div>
+      <span class="muted small">Lecture seule : consulter les rangements et les bouteilles. Lecture et écriture : en plus, ajouter, modifier, déplacer et boire les bouteilles. Administrateur : tout, y compris les rangements, les utilisateurs et le code d’invitation.</span></fieldset>
+      <button class="btn danger" data-action="user-remove">${me ? 'Me retirer de la cave' : 'Retirer de la cave'}</button>` : ''}
+    <button class="btn" data-action="modal-close">Fermer</button>
+  </div></div>`;
+}
+
+async function userAction(fn, okMsg) {
+  try {
+    await fn();
+    S.members = await S.store.listMembers();
+    S.myRole = S.members.find((m) => m.user_id === S.user?.id)?.role || 'reader';
+    toast(okMsg);
+    const wasAdmin = document.querySelector('[data-action="share-code"]') !== null;
+    if (wasAdmin !== isAdmin()) { const keep = S.userEdit; renderSettings(); S.userEdit = keep; }
+    else renderUsersCard();
+    if (isAdmin() || S.userEdit === S.user?.id) renderUserModal(); else modalRoot.innerHTML = '';
+  } catch (e) { toast('Erreur : ' + e.message, 4500); }
 }
 
 function renderStorageEditor(id) {
@@ -681,6 +811,7 @@ function renderStorageEditor(id) {
     if (id !== 'new' && !s) return go('#/settings');
     S.sform = s ? { id: s.id, name: s.name, type: s.type, config: { ...TYPES[s.type].defaults, ...s.config } }
       : { name: '', type: 'grille', config: { ...TYPES.grille.defaults } };
+    S.sformSnap = JSON.stringify(S.sform);
   }
   const f = S.sform;
   const c = f.config;
@@ -702,7 +833,7 @@ function renderStorageEditor(id) {
     <button type="button" class="chip" data-action="sc-top" aria-pressed="${!!c.topExtra}" style="align-self:flex-start">Places sur le dessus (dans les creux du haut)</button>`;
 
   app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1></div>
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>${f.id ? 'Modifier le rangement' : 'Nouveau rangement'}</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
   <div class="page" style="padding-top:4px">
     ${!f.id ? `<div class="field"><span class="label">Partir d’un modèle</span><div class="pills">${TEMPLATES.map((t, i) => `<button type="button" class="chip" data-action="sc-template" data-v="${i}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}
     <div class="field"><label for="sf-name">Nom</label><input class="input" id="sf-name" data-sf="name" value="${esc(f.name)}" placeholder="ex. Meuble du salon"></div>
@@ -711,7 +842,8 @@ function renderStorageEditor(id) {
     ${dims}
     <section class="card"><h2>Aperçu</h2><div id="sfPreview">${renderPlan({ ...f, id: f.id || '__new' }, S.bottles)}</div></section>
     ${f.id ? '<p class="muted small" style="margin:0">Si vous réduisez la taille, les bouteilles placées sur des emplacements disparus restent dans la liste mais n’apparaissent plus sur le plan : pensez à les déplacer.</p>' : ''}
-    ${f.id ? `<button class="btn danger" data-action="delete-storage">Supprimer ce rangement</button>` : ''}
+    ${f.id ? `<p class="muted small" style="margin:0">${(() => { const st = storageById(f.id); return st ? byLine(st.created_by, st.created_at, st.updated_by, st.updated_at, 'Créé') : ''; })()}</p>
+      <button class="btn danger" data-action="delete-storage">Supprimer ce rangement</button>` : ''}
   </div>
   <div class="bottom-bar"><button class="btn primary" data-action="save-storage">Enregistrer</button></div>`;
 }
@@ -729,15 +861,33 @@ function clampConfig(f) {
 }
 
 function renderHistory() {
-  app.innerHTML = `${demoBanner()}
-  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1></div>
-  <div class="page" style="padding-top:4px">
-    ${S.history.length ? S.history.map((h) => `<div class="list-item">${colorDot(h.color, true)}<span class="grow">
+  const tab = S.histTab || 'drinks';
+  const fmt = (x) => new Date(x).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const drinks = S.history.length ? S.history.map((h) => `<div class="list-item">${colorDot(h.color, true)}<span class="grow">
       <strong>${esc(h.name)}</strong> ${h.vintage ? `<span class="muted">${esc(h.vintage)}</span>` : ''}<br>
-      <span class="muted small">${new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}${h.rating ? ' · ' + '★'.repeat(h.rating) : ''}</span>
+      <span class="muted small">${new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}${h.by_user ? ' · par ' + esc(nameOf(h.by_user)) : ''}${h.rating ? ' · ' + '★'.repeat(h.rating) : ''}</span>
       ${h.comment ? `<br><span class="small">${esc(h.comment)}</span>` : ''}</span></div>`).join('')
-      : '<p class="empty">Rien pour l’instant. Quand vous ouvrez une bouteille, touchez « On l’a bue » sur sa fiche.</p>'}
-  </div>`;
+    : '<p class="empty">Rien pour l’instant. Quand vous ouvrez une bouteille, touchez « On l’a bue » sur sa fiche.</p>';
+  const VERBS = {
+    bottle: { create: 'a ajouté', update: 'a modifié', delete: 'a supprimé', drink: 'a bu' },
+    storage: { create: 'a créé le rangement', update: 'a modifié le rangement', delete: 'a supprimé le rangement' },
+  };
+  const ICON = { create: '＋', update: '✎', delete: '✕', drink: '🍷' };
+  const acts = (S.activity || []).length ? S.activity.map((a) => {
+    const who = a.user_id === S.user?.id ? 'Vous' : esc(a.actor_name || nameOf(a.user_id) || 'Quelqu’un');
+    const verb = (VERBS[a.entity] || VERBS.bottle)[a.action] || a.action;
+    return `<div class="list-item act-${esc(a.action)}"><span class="act-ico" aria-hidden="true">${ICON[a.action] || '•'}</span><span class="grow">
+      <span>${who} ${verb} <strong>${esc(a.label || '')}</strong></span>
+      ${a.details ? `<br><span class="small">${esc(a.details)}</span>` : ''}
+      <br><span class="muted small">${fmt(a.at)}</span></span></div>`;
+  }).join('') : `<p class="empty">${S.store.mode === 'demo' ? 'Le journal des modifications est disponible dans la version partagée.' : 'Aucune modification enregistrée pour l’instant.'}</p>`;
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/settings" aria-label="Retour">${I.back}</a><h1>Historique</h1><a class="icon-btn ghost" href="#/" aria-label="Accueil">${I.home}</a></div>
+  <nav class="tabs" aria-label="Historique">
+    <button class="tab" data-action="hist-tab" data-v="drinks" aria-pressed="${tab === 'drinks'}">Dégustations</button>
+    <button class="tab" data-action="hist-tab" data-v="activity" aria-pressed="${tab === 'activity'}">Modifications</button>
+  </nav>
+  <div class="page" style="padding-top:16px">${tab === 'drinks' ? drinks : acts}</div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -774,6 +924,36 @@ const actions = {
   },
   'f-storage': (el) => { S.form.storage_id = el.dataset.v || null; S.form.slots = []; renderForm(); },
   unslot: (el) => { const i = S.form.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.form.slots.splice(i, 1); renderForm(); },
+  'hist-tab': (el) => { S.histTab = el.dataset.v; renderHistory(); },
+  'user-open': (el) => { S.userEdit = el.dataset.v; renderUserModal(); },
+  'modal-close': () => { modalRoot.innerHTML = ''; S.userEdit = null; },
+  'user-name': () => {
+    const name = document.getElementById('uName').value.trim();
+    if (!name) return toast('Le nom ne peut pas être vide');
+    userAction(() => S.store.setMemberName(S.userEdit, name), 'Nom enregistré');
+  },
+  'user-pw': () => {
+    const pw = document.getElementById('uPw').value;
+    if (pw.length < 6) return toast('6 caractères minimum');
+    userAction(() => S.store.setMemberPassword(S.userEdit, pw, S.userEdit === S.user?.id), 'Mot de passe changé');
+  },
+  'user-role': (el) => {
+    const m = S.members.find((x) => x.user_id === S.userEdit);
+    if (!m || m.role === el.dataset.v) return;
+    userAction(() => S.store.setMemberRole(S.userEdit, el.dataset.v), `Accès : ${ROLES[el.dataset.v]}`);
+  },
+  'user-remove': async () => {
+    const m = S.members.find((x) => x.user_id === S.userEdit);
+    const me = m.user_id === S.user?.id;
+    if (!confirm(me ? 'Vous retirer de cette cave ? Vous n’y aurez plus accès.' : `Retirer ${m.display_name || m.email} de la cave ? Son compte sera supprimé et ne pourra plus se connecter.`)) return;
+    try {
+      await S.store.removeMember(m.user_id);
+      modalRoot.innerHTML = ''; S.userEdit = null;
+      toast(me ? 'Vous avez quitté la cave' : 'Utilisateur retiré');
+      if (me) { S.cave = await S.store.getCave(); if (S.cave) await start(); else route(); return; }
+      S.members = await S.store.listMembers(); renderUsersCard();
+    } catch (e) { toast('Erreur : ' + e.message, 4500); }
+  },
   'combo-pick': (el) => {
     if (el.dataset.kind === 'region') {
       S.form.region = el.dataset.v; S.form.auto.delete('region');
@@ -833,7 +1013,7 @@ document.addEventListener('click', (e) => {
   }
   const el = e.target.closest('[data-action]');
   if (!el || !actions[el.dataset.action]) return;
-  if (el.dataset.action === 'drink-close' && el.classList.contains('modal-back') && e.target !== el) return;
+  if (el.classList.contains('modal-back') && e.target !== el) return; // toucher dans la fenêtre ne la ferme pas
   e.preventDefault();
   actions[el.dataset.action](el, e);
 });
@@ -862,7 +1042,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && S.drink) { modalRoot.innerHTML = ''; S.drink = null; }
+  if (e.key === 'Escape' && (S.drink || S.userEdit)) { modalRoot.innerHTML = ''; S.drink = null; S.userEdit = null; }
   if (e.key === 'Escape' && e.target.dataset?.combo) hideCombo(e.target.dataset.combo);
   if (e.key === 'Enter' && e.target.id === 'f-grape') { e.preventDefault(); addGrape(e.target.value); }
   if (e.key === 'Enter' && e.target.id === 'f-region') { e.preventDefault(); hideCombo('region'); }
@@ -875,6 +1055,7 @@ document.addEventListener('focusout', (e) => {
 // Toucher la liste ne doit pas faire perdre le focus (sinon elle se ferme avant le choix)
 document.addEventListener('mousedown', (e) => { if (e.target.closest('.combo-list')) e.preventDefault(); });
 window.addEventListener('hashchange', route);
+window.addEventListener('beforeunload', (e) => { if (isEditHash(location.hash) && unsavedMessage()) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ------------------------------------------------------------------ */
 /* Démarrage                                                            */

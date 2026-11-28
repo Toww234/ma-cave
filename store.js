@@ -54,6 +54,12 @@ class LocalStore {
   }
   subscribe() { return () => {}; }
   async signOut() {}
+  async listMembers() { return [{ user_id: 'demo', email: 'demo@exemple', display_name: 'Vous', role: 'admin' }]; }
+  async listActivity() { return []; }
+  async setMemberRole() { throw new Error('La gestion des utilisateurs nécessite la version partagée (Supabase).'); }
+  async setMemberName() { throw new Error('La gestion des utilisateurs nécessite la version partagée (Supabase).'); }
+  async setMemberPassword() { throw new Error('La gestion des utilisateurs nécessite la version partagée (Supabase).'); }
+  async removeMember() { throw new Error('La gestion des utilisateurs nécessite la version partagée (Supabase).'); }
   async resetDemo() { localStorage.removeItem(this.key); this.db = seed(); this.persist(); }
 }
 
@@ -94,8 +100,8 @@ class SupabaseStore {
     if (error) throw new Error(frError(error.message));
     return data.user;
   }
-  async signUp(email, password) {
-    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+  async signUp(email, password, name) {
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, data: { name: name || '' } } });
     if (error) throw new Error(frError(error.message));
     return { user: data.user, needsConfirm: !data.session };
   }
@@ -136,7 +142,8 @@ class SupabaseStore {
     await this.chk(this.sb.from('bottles').update({ storage_id: null, slots: [] }).eq('storage_id', id));
     await this.chk(this.sb.from('storages').delete().eq('id', id));
   }
-  async listBottles() { return this.chk(this.sb.from('bottles').select('*').eq('cave_id', this.cave.id)); }
+  async listBottles() { return this.chk(this.sb.from('bottles').select('*').eq('cave_id', this.cave.id).gt('quantity', 0)); }
+  async listActivity() { return this.chk(this.sb.from('activity').select('*').eq('cave_id', this.cave.id).order('at', { ascending: false }).limit(300)); }
   async saveBottle(b) {
     const row = pick(b, BOTTLE_FIELDS);
     if (b.id) { await this.chk(this.sb.from('bottles').update(row).eq('id', b.id)); return b.id; }
@@ -157,6 +164,31 @@ class SupabaseStore {
     if (data?.error) throw new Error(data.error);
     return data;
   }
+  /* ----- Utilisateurs ----- */
+  async listMembers() { return this.chk(this.sb.rpc('list_members', { p_cave: this.cave.id })); }
+  async setMemberRole(userId, role) { await this.chk(this.sb.rpc('set_member_role', { p_cave: this.cave.id, p_user: userId, p_role: role })); }
+  async setMemberName(userId, name) { await this.chk(this.sb.rpc('set_member_name', { p_cave: this.cave.id, p_user: userId, p_name: name })); }
+  async setMemberPassword(userId, password, isMe) {
+    if (isMe) {
+      const { error } = await this.sb.auth.updateUser({ password });
+      if (error) throw new Error(frError(error.message));
+      return;
+    }
+    await this.manageUsers({ action: 'set_password', user_id: userId, password });
+  }
+  async removeMember(userId) { return this.manageUsers({ action: 'remove', user_id: userId }); }
+  async manageUsers(body) {
+    const { data, error } = await this.sb.functions.invoke('manage-users', { body: { ...body, cave_id: this.cave.id } });
+    if (error) {
+      let msg = error.message;
+      try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch { /* ignore */ }
+      if (/Failed to send|fetch/i.test(msg)) msg = 'la fonction « manage-users » ne répond pas. Vérifiez dans Supabase › Edge Functions qu’elle est bien déployée sous ce nom exact.';
+      throw new Error(msg);
+    }
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+
   subscribe(cb) {
     const ch = this.sb.channel('cave-' + this.cave.id);
     for (const table of ['bottles', 'storages', 'history']) {
@@ -174,6 +206,7 @@ function frError(msg) {
   if (/Email not confirmed/i.test(msg)) return 'Adresse e-mail pas encore confirmée : ouvrez le lien reçu par e-mail.';
   if (/already registered/i.test(msg)) return 'Un compte existe déjà avec cet e-mail : connectez-vous.';
   if (/Password should be at least/i.test(msg)) return 'Le mot de passe doit faire au moins 6 caractères.';
+  if (/should be different from the old/i.test(msg)) return 'Le nouveau mot de passe doit être différent de l’ancien.';
   return msg;
 }
 
