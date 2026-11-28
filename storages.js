@@ -222,7 +222,7 @@ export function renderPlan(storage, bottles, opts = {}) {
           const key = `${cube}-${z}`;
           const n = (occ[key] || []).length;
           const sel = selected.get(key) || 0;
-          const full = unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage);
+          const full = !opts.hideFull && unitsOf(occ[key]) + (opts.selectedUnits?.(key) || 0) >= zoneCapacity(storage);
           const st = [hits.has(key) && 'hit', sel && 'sel', full && 'full'].filter(Boolean);
           shapes += `<polygon class="tri ${st.join(' ')}" points="${TRI[z]}"/>`;
           // Une pastille par bouteille (couleur = type de vin), empilées en triangle comme dans la case

@@ -347,12 +347,12 @@ button.bottle.tasting { width: 100%; text-align: left; font: inherit; color: inh
 .sort-select select { border: 0; background: transparent; font-size: 13px; font-weight: 500; color: var(--ink); height: 34px; outline: none; max-width: 170px; }
 
 /* Cases de cube : zones cliquables en forme de triangle, bouteilles empilées en pyramide */
-.cube .zone { position: absolute; inset: 0; transform: none !important; min-width: 0; min-height: 0; max-width: none; max-height: none; width: auto; height: auto;
+.cubes .cube .zone { position: absolute; inset: 0; transform: none !important; min-width: 0; min-height: 0; max-width: none; max-height: none; width: auto; height: auto;
   padding: 0; border-radius: 0; box-shadow: none !important; background: transparent !important; display: flex; gap: 0; }
-.cube .zone.z-t { clip-path: polygon(0 0, 100% 0, 50% 50%); align-items: flex-start; justify-content: center; padding-top: 9%; }
-.cube .zone.z-b { clip-path: polygon(0 100%, 100% 100%, 50% 50%); align-items: flex-end; justify-content: center; padding-bottom: 9%; }
-.cube .zone.z-g { clip-path: polygon(0 0, 0 100%, 50% 50%); align-items: center; justify-content: flex-start; padding-left: 9%; flex-direction: row; }
-.cube .zone.z-d { clip-path: polygon(100% 0, 100% 100%, 50% 50%); align-items: center; justify-content: flex-end; padding-right: 9%; flex-direction: row; }
+.cubes .cube .zone.z-t { clip-path: polygon(0 0, 100% 0, 50% 50%); align-items: flex-start; justify-content: center; padding-top: 9%; }
+.cubes .cube .zone.z-b { clip-path: polygon(0 100%, 100% 100%, 50% 50%); align-items: flex-end; justify-content: center; padding-bottom: 9%; }
+.cubes .cube .zone.z-g { clip-path: polygon(0 0, 0 100%, 50% 50%); align-items: center; justify-content: flex-start; padding-left: 9%; flex-direction: row; }
+.cubes .cube .zone.z-d { clip-path: polygon(100% 0, 100% 100%, 50% 50%); align-items: center; justify-content: flex-end; padding-right: 9%; flex-direction: row; }
 .pyr { display: flex; gap: 2px; align-items: center; }
 .pyr-t, .pyr-b { flex-direction: column; }
 .pyr-g, .pyr-d { flex-direction: row; }

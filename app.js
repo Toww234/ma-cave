@@ -6,7 +6,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.14.0 (28/11/2026)';
+const VERSION = '1.14.2 (28/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -512,7 +512,7 @@ function renderBottle(id) {
       ${st ? `${slotsDetail(st, b.slots).map((d) => `<div class="loc-line"><strong>${esc(d.group)}</strong><span class="muted">${esc(d.detail)}</span><span class="loc-n">×${d.count}</span></div>`).join('')
           || '<p style="margin:0;font-weight:500">Pas d’emplacement précis</p>'}
         ${(b.quantity || 0) > (b.slots?.length || 0) && b.slots?.length ? `<p class="muted small" style="margin:0">${b.quantity - b.slots.length} non placée(s) sur le plan</p>` : ''}
-        ${renderPlan(st, S.bottles, { hits: new Set(b.slots || []), small: true })}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
+        ${renderPlan(st, [b], { hits: new Set(b.slots || []), small: true, hideFull: true }) /* seulement cette bouteille */}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
     </section>
     ${tastings.length ? `<section class="card"><div class="row-between"><h2>Avis et dégustations</h2><span class="muted small">${tastings.length}</span></div>
       <div class="list-plain">${tastings.map(tastingItem).join('')}</div></section>` : ''}
