@@ -1,6 +1,7 @@
 // Ma Cave — application principale
 import { createStore } from './store.js';
-import { REGIONS, GRAPES } from './lists.js';
+import { REGIONS, GRAPES, originOf } from './lists.js';
+import { MAP_W, MAP_H, FRANCE, WINE_REGIONS, CENTERS } from './francemap.js';
 import { DISH_LABELS, localPairing } from './pairing.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
@@ -8,8 +9,8 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.20.0 (29/11/2026)';
-const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
+const VERSION = '1.21.0 (29/11/2026)';
+const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const splitGrapes = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -19,6 +20,7 @@ const modalRoot = document.getElementById('modal');
 const S = {
   store: null, user: null, cave: null,
   storages: [], bottles: [], history: [],
+  display: (() => { try { return localStorage.getItem('ma-cave-display') || 'list'; } catch { return 'list'; } })(), mapSel: null,
   q: '', color: null, soon: false, stars: null, adv: { regions: [], grapes: [], countries: [], vintages: [], large: false, gift: false }, gifts: false, view: 'cave', tab: 'all', slotFilter: null,
   form: null, sform: null, drink: null, loginMode: 'in',
 };
@@ -27,6 +29,8 @@ const S = {
 /* Icônes                                                               */
 /* ------------------------------------------------------------------ */
 const I = {
+  list: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  map: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -572,6 +576,11 @@ function homeBody() {
     html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
   }
   const title = S.tab === 'all' ? 'Toutes' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
+  const mode = S.display === 'map' ? 'map' : 'list';
+  html += `<div class="segmented display-toggle" role="group" aria-label="Affichage des vins">
+    <button data-action="display" data-v="list" aria-pressed="${mode === 'list'}">${I.list}Liste</button>
+    <button data-action="display" data-v="map" aria-pressed="${mode === 'map'}">${I.map}Carte</button></div>`;
+  if (mode === 'map' && results.length) return html + renderWineMap(results);
   html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2>${sortSelect('cave')}</div>`;
   html += groupBottles(results).map(bottleItem).join('');
   if (!results.length) {
@@ -579,6 +588,50 @@ function homeBody() {
       ? '<p class="empty">Aucune bouteille ne correspond. Essayez un autre mot ou retirez un filtre.</p>'
       : '<p class="empty">Votre cave est vide. Touchez « Ajouter » pour photographier une première étiquette.</p>';
   }
+  return html;
+}
+
+/* ---------- Mode carte ---------- */
+function renderWineMap(results) {
+  const qty = (b) => (S.tab !== 'all' && S.tab !== 'none' ? countIn(b, S.tab) : (b.quantity || 0));
+  const fr = {}, abroad = {}; let unknown = 0;
+  const keyOf = (b) => { const o = originOf(b); return o.kind === 'fr' ? 'r:' + o.region : o.kind === 'abroad' ? 'c:' + o.country : 'u:'; };
+  for (const b of results) {
+    const o = originOf(b), n = qty(b);
+    if (o.kind === 'fr') fr[o.region] = (fr[o.region] || 0) + n;
+    else if (o.kind === 'abroad') abroad[o.country] = (abroad[o.country] || 0) + n;
+    else unknown += n;
+  }
+  const sel = S.mapSel && (S.mapSel.startsWith('r:') ? fr[S.mapSel.slice(2)] : S.mapSel.startsWith('c:') ? abroad[S.mapSel.slice(2)] : unknown) ? S.mapSel : null;
+  const label = (r) => r.replace('Vallée du ', '');
+  let svg = `<svg viewBox="-4 -4 ${MAP_W + 8} ${MAP_H + 8}" class="fmap" role="img" aria-label="Carte des vins de France"><path d="${FRANCE}" class="land"/>`;
+  for (const [r, p] of Object.entries(WINE_REGIONS)) {
+    const cls = `wreg${fr[r] ? ' has' : ''}${sel === 'r:' + r ? ' sel' : ''}`;
+    svg += `<g class="${cls}"${fr[r] ? ` data-action="map-pick" data-v="r:${esc(r)}" role="button" aria-label="${esc(r)} : ${fr[r]} bouteille${fr[r] > 1 ? 's' : ''}"` : ''}><path d="${p.fill}" class="f"/><path d="${p.border}" class="b"/></g>`;
+  }
+  const labels = [];
+  for (const [r, [x, y]] of Object.entries(CENTERS)) {
+    const n = fr[r];
+    if (!n) { labels.push(`<text x="${x}" y="${y + 3}" class="lab off">${esc(label(r))}</text>`); continue; }
+    const rad = 6.5 + 2.4 * Math.sqrt(n);
+    svg += `<g class="bubble${sel === 'r:' + r ? ' sel' : ''}" data-action="map-pick" data-v="r:${esc(r)}"><circle cx="${x}" cy="${y}" r="${rad.toFixed(1)}"/><text x="${x}" y="${y + 3.6}" class="cnt">${n}</text></g>`;
+    labels.push(`<text x="${x}" y="${(y + rad + 9).toFixed(1)}" class="lab">${esc(label(r))}</text>`);
+  }
+  svg += labels.join('') + '</svg>';
+  const chip = (key, text, n) => `<button type="button" class="chip" data-action="map-pick" data-v="${esc(key)}" aria-pressed="${sel === key}">${esc(text)}<b>${n}</b></button>`;
+  const abroadList = Object.entries(abroad).sort((a, b) => b[1] - a[1]);
+  let html = `<section class="mapcard">${svg}
+    ${abroadList.length || unknown ? `<div class="abroad">${abroadList.length ? `<span class="muted small">Hors de France</span><div class="pills">${abroadList.map(([c, n]) => chip('c:' + c, c, n)).join('')}</div>` : ''}
+      ${unknown ? `<div class="pills">${chip('u:', 'Région non précisée', unknown)}</div>` : ''}</div>` : ''}
+  </section>`;
+  if (sel) {
+    const list = results.filter((b) => keyOf(b) === sel);
+    const name = sel === 'u:' ? 'Région non précisée' : sel.slice(2);
+    const n = list.reduce((m, b) => m + qty(b), 0);
+    html += `<section class="map-sel"><div class="row-between"><h2 style="margin:0;font-size:16px">${esc(name)} · ${n} bouteille${n > 1 ? 's' : ''}</h2>
+      <button class="icon-btn ghost" data-action="map-pick" data-v="" aria-label="Fermer">${I.close}</button></div>
+      ${groupBottles(list).map(bottleItem).join('')}</section>`;
+  } else html += '<p class="muted small" style="margin:0">Touchez une région ou un pays pour voir ses vins. Le chiffre = nombre de bouteilles.</p>';
   return html;
 }
 
@@ -610,10 +663,13 @@ function groupBottles(list) {
 function bottleItem(b) {
   // Liste simplifiée (#7) : couleur, nom, cépages
   const members = b._members || [b];
+  // Appellation en titre, puis le nom (et le domaine s'il n'y figure pas déjà), puis les cépages
   const grapes = [...new Set(members.flatMap((m) => splitGrapes(m.grapes)))].join(', ');
-  const sub = grapes || (b.appellation && b.appellation !== b.name ? b.appellation : b.producer) || '';
+  const app = (b.appellation || '').trim();
+  const title = app || b.name;
+  const name = app ? [b.name, b.producer && !norm(b.name).includes(norm(b.producer)) ? b.producer : ''].filter(Boolean).join(' · ') : (b.producer || '');
   return `<a class="bottle-row" href="#/b/${esc(b.id)}"><span class="bottle-bar c-${esc(b.color || 'rouge')}" aria-label="${esc(COLORS[b.color] || '')}"></span>
-    <span class="bottle-main"><span class="bottle-name">${esc(b.name)}</span>${sub ? `<span class="bottle-grapes">${esc(sub)}</span>` : ''}</span></a>`;
+    <span class="bottle-main"><span class="bottle-app">${esc(title)}</span>${name && norm(name) !== norm(title) ? `<span class="bottle-sub">${esc(name)}</span>` : ''}${grapes ? `<span class="bottle-grapes">${esc(grapes)}</span>` : ''}</span></a>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -863,6 +919,22 @@ function newForm(b) {
   };
 }
 
+/** En tapant le nom d'un vin déjà en cave : proposer d'en ajouter un nouveau millésime. */
+function vintageHint() {
+  const f = S.form, q = norm(f?.name).trim();
+  if (!f || f.id || f.fromVintage || q.length < 3) return '';
+  const seen = new Set(), found = [];
+  for (const b of S.bottles) {
+    const k = groupKey(b);
+    if (seen.has(k)) continue;
+    if (norm(b.name).includes(q)) { seen.add(k); found.push(vintagesOf(b).at(-1) || b); }
+    if (found.length >= 3) break;
+  }
+  return found.map((b) => `<button type="button" class="vintage-hint" data-action="use-vintage" data-id="${esc(b.id)}">
+    <span class="bottle-bar c-${esc(b.color || 'rouge')}"></span><span><strong>Nouveau millésime de « ${esc(b.name)} » ?</strong>
+    <span class="muted small">Déjà en cave : ${esc(vintagesOf(b).map((x) => x.vintage || 'NM').join(', '))}. Touchez pour reprendre ses infos.</span></span></button>`).join('');
+}
+
 /** Nouveau millésime d'un vin existant : on recopie les infos du vin, pas celles propres à l'année. */
 function newVintageForm(src) {
   const f = newForm();
@@ -907,6 +979,7 @@ function renderForm() {
     ${f.fromVintage ? `<div class="notice info">Nouveau millésime de « ${esc(f.name)} » : les infos du ${esc(f.fromVintage)} sont reprises. Indiquez l’année, la quantité et l’emplacement.</div>` : ''}
     ${f.auto.size ? '<p class="muted small" style="margin:0"><span class="pill auto">AUTO</span> = rempli automatiquement, modifiable</p>' : ''}
     ${fieldInput('name', 'Nom du vin *', { attrs: 'required autocomplete="off"' })}
+    ${!editing && !f.fromVintage ? `<div id="vintageHint">${vintageHint()}</div>` : ''}
     <div class="grid-2">${fieldInput('producer', 'Domaine / château')}${fieldInput('appellation', 'Appellation')}</div>
     <fieldset class="field"><legend>Couleur${f.auto.has('color') ? ' <span class="pill auto">AUTO</span>' : ''}</legend>
       <div class="seg">${Object.entries(COLORS).map(([k, l]) => `<button type="button" data-action="f-color" data-v="${k}" aria-pressed="${f.color === k}">${colorDot(k)}${l}</button>`).join('')}</div></fieldset>
@@ -1522,7 +1595,21 @@ const actions = {
     f.pairings = f.pairings.includes(v) ? f.pairings.filter((x) => x !== v) : [...f.pairings, v];
     renderForm();
   },
+  display: (el) => { S.display = el.dataset.v; try { localStorage.setItem('ma-cave-display', S.display); } catch { /* ignore */ } renderHome(); },
+  'map-pick': (el) => {
+    S.mapSel = el.dataset.v && S.mapSel !== el.dataset.v ? el.dataset.v : null;
+    renderHome();
+    if (S.mapSel) document.querySelector('.map-sel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
   'pair-dish': (el) => runPairing(el.dataset.v),
+  'use-vintage': (el) => {
+    const src = bottleById(el.dataset.id); if (!src) return;
+    const keep = { photo: S.form.photo, quantity: S.form.quantity };
+    S.form = newVintageForm(src);
+    if (keep.photo) S.form.photo = keep.photo;
+    S.form.quantity = keep.quantity;
+    renderForm(); document.getElementById('f-vintage')?.focus();
+  },
   'go-vintage': (el) => { if (el.getAttribute('aria-pressed') !== 'true') location.replace(location.pathname + location.search + '#/b/' + el.dataset.id); },
   'rename-cave': async () => {
     const name = document.getElementById('caveNameEdit').value.trim();
@@ -1612,6 +1699,7 @@ document.addEventListener('input', (e) => {
   if (t.dataset.f && S.form) {
     const k = t.dataset.f;
     S.form[k] = k === 'pairings' ? t.value.split(',').map((s) => s.trim()).filter(Boolean) : t.value;
+    if (k === 'name') { const h = document.getElementById('vintageHint'); if (h) h.innerHTML = vintageHint(); }
     return;
   }
   if (t.dataset.sf && S.sform) { S.sform[t.dataset.sf] = t.value; return; }

@@ -491,3 +491,37 @@ button.sort-select span { white-space: nowrap; }
 .pair-rank { position: absolute; right: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px Inter, sans-serif; display: grid; place-items: center; }
 .pairing-row .bottle-name { padding-right: 28px; }
 .pair-why { font-size: 13.5px; line-height: 1.35; }
+
+/* Liste : appellation en titre, puis nom, puis cépages */
+.bottle-row .bottle-main { gap: 1px; }
+.bottle-app { font: 700 16.5px/1.2 Outfit, Inter, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bottle-sub { font-size: 14px; color: #3A3236; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bottle-row .bottle-grapes { font-size: 12.5px; color: #8A8085; }
+
+/* Mode carte */
+.display-toggle button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.mapcard { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.fmap { width: 100%; display: block; -webkit-tap-highlight-color: transparent; }
+.fmap .land { fill: #F1EBE3; stroke: #BDAE9C; stroke-width: .8; stroke-linejoin: round; }
+.fmap .wreg .f { fill: #E9E1D6; stroke: #E9E1D6; stroke-width: .6; stroke-linejoin: round; }
+.fmap .wreg .b { fill: none; stroke: #A8977F; stroke-width: .7; stroke-linejoin: round; }
+.fmap .wreg.has { cursor: pointer; }
+.fmap .wreg.has .f { fill: var(--accent-soft); stroke: var(--accent-soft); }
+.fmap .wreg.sel .f { fill: #E7BFC7; stroke: #E7BFC7; }
+.fmap .wreg.sel .b { stroke: var(--accent); stroke-width: 1.6; }
+.fmap .bubble { cursor: pointer; }
+.fmap .bubble circle { fill: var(--ink); stroke: #fff; stroke-width: 1.6; }
+.fmap .bubble.sel circle { fill: var(--accent); }
+.fmap .cnt { font: 700 9.5px Inter, sans-serif; fill: #fff; text-anchor: middle; pointer-events: none; }
+.fmap .lab { font: 600 7.5px Inter, sans-serif; fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 2.2px; pointer-events: none; }
+.fmap .lab.off { fill: #9A8E82; font-weight: 500; }
+.mapcard .abroad { border-top: 1px dashed var(--line); padding: 8px 4px 2px; display: flex; flex-direction: column; gap: 6px; }
+.mapcard .abroad .chip b { color: var(--accent); margin-left: 6px; }
+.map-sel { display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 12px; }
+
+/* Proposition « nouveau millésime » dans le formulaire */
+#vintageHint { display: flex; flex-direction: column; gap: 6px; }
+#vintageHint:empty { display: none; }
+.vintage-hint { display: flex; align-items: stretch; gap: 10px; text-align: left; background: var(--accent-soft); border: 1px solid #E8C9D0; border-radius: 12px; padding: 0 12px 0 0; overflow: hidden; font: inherit; color: inherit; cursor: pointer; }
+.vintage-hint .bottle-bar { width: 6px; flex-shrink: 0; }
+.vintage-hint > span:last-child { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; }
