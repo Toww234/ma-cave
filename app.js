@@ -9,7 +9,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.23.0 (29/11/2026)';
+const VERSION = '1.23.1 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -614,26 +614,29 @@ function renderWineMap(results) {
     if (o.kind === 'fr') fr[o.region] = (fr[o.region] || 0) + n;
     else if (o.kind === 'abroad') abroad[o.country] = (abroad[o.country] || 0) + n;
     else unknown += n;
-    if (o.kind !== 'fr') { const k = keyOf(b); wines[k] = (wines[k] || 0) + 1; } // nombre de fiches
+    // Appellations différentes par zone (l'appellation, ou le nom à défaut) : c'est le chiffre affiché
+    const k = keyOf(b); (wines[k] ||= new Set()).add(norm(titleOf(b)).trim());
   }
+  const apps = (k) => wines[k]?.size || 0;
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   const sel = S.mapSel && (S.mapSel.startsWith('r:') ? fr[S.mapSel.slice(2)] : S.mapSel.startsWith('c:') ? abroad[S.mapSel.slice(2)] : unknown) ? S.mapSel : null;
   const label = (r) => r.replace('Vallée du ', '');
   let svg = `<svg viewBox="-4 -4 ${MAP_W + 8} ${MAP_H + 8}" class="fmap" role="img" aria-label="Carte des vins de France"><path d="${FRANCE}" class="land"/>`;
   for (const [r, p] of Object.entries(WINE_REGIONS)) {
     const cls = `wreg${fr[r] ? ' has' : ''}${sel === 'r:' + r ? ' sel' : ''}`;
-    svg += `<g class="${cls}"${fr[r] ? ` data-action="map-pick" data-v="r:${esc(r)}" role="button" aria-label="${esc(r)} : ${fr[r]} bouteille${fr[r] > 1 ? 's' : ''}"` : ''}><path d="${p.fill}" class="f"/><path d="${p.border}" class="b"/></g>`;
+    svg += `<g class="${cls}"${fr[r] ? ` data-action="map-pick" data-v="r:${esc(r)}" role="button" aria-label="${esc(r)} : ${plural(apps('r:' + r), 'appellation')}, ${plural(fr[r], 'bouteille')}"` : ''}><path d="${p.fill}" class="f"/><path d="${p.border}" class="b"/></g>`;
   }
   const labels = [];
   for (const [r, [x, y]] of Object.entries(CENTERS)) {
-    const n = fr[r];
+    const n = fr[r] ? apps('r:' + r) : 0;
     if (!n) { labels.push(`<text x="${x}" y="${y + 3}" class="lab off">${esc(label(r))}</text>`); continue; }
     const rad = 6.5 + 2.4 * Math.sqrt(n);
     svg += `<g class="bubble${sel === 'r:' + r ? ' sel' : ''}" data-action="map-pick" data-v="r:${esc(r)}"><circle cx="${x}" cy="${y}" r="${rad.toFixed(1)}"/><text x="${x}" y="${y + 3.6}" class="cnt">${n}</text></g>`;
     labels.push(`<text x="${x}" y="${(y + rad + 9).toFixed(1)}" class="lab">${esc(label(r))}</text>`);
   }
   svg += labels.join('') + '</svg>';
-  // Pastilles : nombre de vins (fiches), puis nombre de bouteilles entre parenthèses
-  const chip = (key, text, n) => `<button type="button" class="chip" data-action="map-pick" data-v="${esc(key)}" aria-pressed="${sel === key}">${esc(text)}<b>${wines[key] || 0}</b><span class="chip-qty">(${n} bouteille${n > 1 ? 's' : ''})</span></button>`;
+  // Pastilles : nombre d'appellations, puis nombre de bouteilles entre parenthèses
+  const chip = (key, text, n) => `<button type="button" class="chip" data-action="map-pick" data-v="${esc(key)}" aria-pressed="${sel === key}">${esc(text)}<b>${apps(key)}</b><span class="chip-qty">(${n} bouteille${n > 1 ? 's' : ''})</span></button>`;
   const abroadList = Object.entries(abroad).sort((a, b) => b[1] - a[1]);
   let html = `<section class="mapcard">${svg}
     ${abroadList.length || unknown ? `<div class="abroad">${abroadList.length ? `<span class="muted small">Hors de France</span><div class="pills">${abroadList.map(([c, n]) => chip('c:' + c, c, n)).join('')}</div>` : ''}
@@ -643,10 +646,10 @@ function renderWineMap(results) {
     const list = results.filter((b) => keyOf(b) === sel);
     const name = sel === 'u:' ? 'Région non précisée' : sel.slice(2);
     const n = list.reduce((m, b) => m + qty(b), 0);
-    html += `<section class="map-sel"><div class="row-between"><h2 style="margin:0;font-size:16px">${esc(name)} · ${n} bouteille${n > 1 ? 's' : ''}</h2>
+    html += `<section class="map-sel"><div class="row-between"><h2 style="margin:0;font-size:16px">${esc(name)} · ${plural(apps(sel), 'appellation')} · ${plural(n, 'bouteille')}</h2>
       <button class="icon-btn ghost" data-action="map-pick" data-v="" aria-label="Fermer">${I.close}</button></div>
       ${groupBottles(list).map(bottleItem).join('')}</section>`;
-  } else html += '<p class="muted small" style="margin:0">Touchez une région ou un pays pour voir ses vins. Le chiffre = nombre de bouteilles.</p>';
+  } else html += '<p class="muted small" style="margin:0">Touchez une région ou un pays pour voir ses vins. Le chiffre = nombre d’appellations.</p>';
   return html;
 }
 
