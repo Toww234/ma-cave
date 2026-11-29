@@ -469,3 +469,14 @@ button.sort-select span { white-space: nowrap; }
 .chip .chip-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
 .loc-store { margin: 6px 0 0; font-size: 14px; font-weight: 700; }
 .bottom-bar .btn { min-width: 0; }
+
+/* Liste simplifiée (#7) : couleur, nom, cépages */
+.bottle-row { display: flex; align-items: stretch; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; color: inherit; }
+.bottle-row .bottle-bar { width: 8px; flex-shrink: 0; box-shadow: inset -1px 0 0 rgba(0,0,0,.08); }
+.bottle-row .bottle-main { padding: 12px 14px; gap: 2px; }
+.bottle-grapes { color: var(--muted, #7A7075); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Millésimes d'un même vin (#9) */
+.vintages { display: flex; flex-wrap: wrap; gap: 8px; }
+.vintages .chip small { opacity: .7; margin-left: 2px; }
+.vintages .add-vintage { text-decoration: none; border-style: dashed; }

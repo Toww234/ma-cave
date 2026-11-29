@@ -7,9 +7,11 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.18.0 (29/11/2026)';
+const VERSION = '1.19.0 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
+const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const splitGrapes = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const app = document.getElementById('app');
 const modalRoot = document.getElementById('modal');
 
@@ -296,7 +298,14 @@ async function route() {
   window.scrollTo(0, 0);
   switch (page) {
     case 'b': return renderBottle(id);
-    case 'add': if (!canWrite()) return denied(); S.form = newForm(); S.formSnap = snapForm(S.form); return renderForm();
+    case 'add': {
+      if (!canWrite()) return denied();
+      const src = id && bottleById(id);
+      S.form = src ? newVintageForm(src) : newForm(); S.formSnap = snapForm(S.form);
+      renderForm();
+      if (src) document.getElementById('f-vintage')?.focus();
+      return;
+    }
     case 'edit': { if (!canWrite()) return denied(); const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); S.formSnap = snapForm(S.form); return renderForm(); }
     case 'settings': return renderSettings();
     case 'storage': if (!isAdmin()) return denied('Seuls les administrateurs modifient les rangements.'); return renderStorageEditor(id);
@@ -561,7 +570,7 @@ function homeBody() {
   }
   const title = S.tab === 'all' ? 'Toutes' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
   html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2>${sortSelect('cave')}</div>`;
-  html += results.map(bottleItem).join('');
+  html += groupBottles(results).map(bottleItem).join('');
   if (!results.length) {
     html += S.bottles.length
       ? '<p class="empty">Aucune bouteille ne correspond. Essayez un autre mot ou retirez un filtre.</p>'
@@ -570,17 +579,38 @@ function homeBody() {
   return html;
 }
 
+function vintageBar(b) {
+  const list = vintagesOf(b);
+  if (list.length < 2 && !canWrite()) return '';
+  return `<section class="vintages" aria-label="Millésimes de ce vin">
+    ${list.length > 1 ? list.map((x) => `<button type="button" class="chip" data-action="go-vintage" data-id="${esc(x.id)}" aria-pressed="${x.id === b.id}">${esc(x.vintage || 'NM')} <small>×${x.quantity || 0}</small></button>`).join('') : ''}
+    ${canWrite() ? `<a class="chip add-vintage" href="#/add/${esc(b.id)}">+ Ajouter un millésime</a>` : ''}
+  </section>`;
+}
+
+/* ---------- Millésimes d'un même vin (#9) ----------
+ * Chaque millésime reste une fiche à part ; on regroupe à l'affichage celles qui ont
+ * le même nom, le même domaine et la même couleur. */
+const groupKey = (b) => [norm(b.name).trim(), norm(b.producer).trim(), b.color || ''].join('|');
+function vintagesOf(b) {
+  const k = groupKey(b);
+  return S.bottles.filter((x) => (x.id === b.id || (x.quantity || 0) > 0) && groupKey(x) === k)
+    .sort((x, y) => (x.vintage || 0) - (y.vintage || 0));
+}
+/** Une ligne par vin, dans l'ordre du tri (le premier millésime rencontré sert de lien). */
+function groupBottles(list) {
+  const groups = new Map();
+  for (const b of list) { const k = groupKey(b); if (!groups.has(k)) groups.set(k, [b]); else groups.get(k).push(b); }
+  return [...groups.values()].map((members) => ({ ...members[0], _members: members }));
+}
+
 function bottleItem(b) {
-  const status = drinkStatus(b);
-  const sub = [b.appellation && b.appellation !== b.name ? b.appellation : b.producer, b.region].filter(Boolean).join(' · ');
-  const lead = b.photo
-    ? `<span class="thumb-wrap" style="--c: var(--${esc(b.color || 'rouge')})"><img class="thumb" src="${esc(b.photo)}" alt="">${colorDot(b.color, true)}</span>`
-    : colorDot(b.color, true);
-  return `<a class="bottle" href="#/b/${esc(b.id)}">${lead}
-    <span class="bottle-main"><span class="bottle-name">${esc(b.name)}</span>
-      ${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}
-      <span class="pills">${(() => { const r = ratingOf(b); return r ? `<span class="pill rating" aria-label="Note moyenne ${fmtAvg(r.avg)} sur 5">★ ${fmtAvg(r.avg)}${r.n > 1 ? ` <small>(${r.n})</small>` : ''}</span>` : ''; })()}<span class="pill">${esc(locationText(b))}</span>${status && status.key !== 'wait' ? `<span class="pill warn">${status.label}</span>` : ''}</span></span>
-    <span class="bottle-side"><span class="bottle-year">${esc(b.vintage || 'NM')}</span><span class="muted small">×${b.quantity}</span></span></a>`;
+  // Liste simplifiée (#7) : couleur, nom, cépages
+  const members = b._members || [b];
+  const grapes = [...new Set(members.flatMap((m) => splitGrapes(m.grapes)))].join(', ');
+  const sub = grapes || (b.appellation && b.appellation !== b.name ? b.appellation : b.producer) || '';
+  return `<a class="bottle-row" href="#/b/${esc(b.id)}"><span class="bottle-bar c-${esc(b.color || 'rouge')}" aria-label="${esc(COLORS[b.color] || '')}"></span>
+    <span class="bottle-main"><span class="bottle-name">${esc(b.name)}</span>${sub ? `<span class="bottle-grapes">${esc(sub)}</span>` : ''}</span></a>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -615,6 +645,7 @@ function renderBottle(id) {
         ${rating ? `<p style="margin:0"><span class="stars-txt">${starsText(Math.round(rating.avg))}</span> <span class="muted small">${fmtAvg(rating.avg)}/5 · ${rating.n} avis</span></p>` : ''}
       </div>
     </div>
+    ${vintageBar(b)}
     ${empty ? '<div class="notice info">Plus en stock : toutes les bouteilles ont été bues ou offertes. Pour en racheter, touchez « Modifier » et indiquez la nouvelle quantité.</div>' : ''}
     ${!empty && status && status.key !== 'wait' ? `<div class="notice">${status.key === 'past' ? 'La période idéale est passée : à ouvrir sans tarder.' : 'C’est le bon moment pour l’ouvrir.'}</div>` : ''}
     ${sugg ? `<section class="card"><div class="row-between"><h2>Suggestions</h2><span class="pill auto">AUTO</span></div>${suggestionRows(b)}</section>` : ''}
@@ -779,6 +810,18 @@ function newForm(b) {
   };
 }
 
+/** Nouveau millésime d'un vin existant : on recopie les infos du vin, pas celles propres à l'année. */
+function newVintageForm(src) {
+  const f = newForm();
+  for (const k of ['name', 'format', 'producer', 'appellation', 'region', 'country', 'color', 'grapes', 'pairings', 'serving_temp', 'photo']) {
+    f[k] = Array.isArray(src[k]) ? [...src[k]] : (src[k] ?? f[k]);
+  }
+  const home = storageIdsOf(src)[0];
+  if (storageById(home)) f.storage_id = home;
+  f.fromVintage = src.vintage || 'NM';
+  return f;
+}
+
 function fieldInput(name, label, opts = {}) {
   const f = S.form;
   const auto = f.auto.has(name);
@@ -808,6 +851,7 @@ function renderForm() {
   <form class="page" id="bottleForm" style="padding-top:4px" novalidate>
     ${scan}
     ${f.analyzeError ? `<div class="notice error">${esc(f.analyzeError)}</div>` : ''}
+    ${f.fromVintage ? `<div class="notice info">Nouveau millésime de « ${esc(f.name)} » : les infos du ${esc(f.fromVintage)} sont reprises. Indiquez l’année, la quantité et l’emplacement.</div>` : ''}
     ${f.auto.size ? '<p class="muted small" style="margin:0"><span class="pill auto">AUTO</span> = rempli automatiquement, modifiable</p>' : ''}
     ${fieldInput('name', 'Nom du vin *', { attrs: 'required autocomplete="off"' })}
     <div class="grid-2">${fieldInput('producer', 'Domaine / château')}${fieldInput('appellation', 'Appellation')}</div>
@@ -861,8 +905,6 @@ function renderForm() {
 
 
 /* ---------- Listes avec saisie libre (région, cépages) ---------- */
-const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const splitGrapes = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 function regionField() {
   const f = S.form, auto = f.auto.has('region');
@@ -1419,6 +1461,8 @@ const actions = {
   'toggle-sugg': () => { S.form.editSugg = !S.form.editSugg; renderForm(); },
   'save-bottle': () => saveBottle(),
   'save-bottle-again': () => saveBottle({ again: true }),
+  // Changer de millésime sans empiler l'historique (le retour ramène à la liste)
+  'go-vintage': (el) => { if (el.getAttribute('aria-pressed') !== 'true') location.replace(location.pathname + location.search + '#/b/' + el.dataset.id); },
   'rename-cave': async () => {
     const name = document.getElementById('caveNameEdit').value.trim();
     if (!name) return;
