@@ -525,3 +525,4 @@ button.sort-select span { white-space: nowrap; }
 .vintage-hint { display: flex; align-items: stretch; gap: 10px; text-align: left; background: var(--accent-soft); border: 1px solid #E8C9D0; border-radius: 12px; padding: 0 12px 0 0; overflow: hidden; font: inherit; color: inherit; cursor: pointer; }
 .vintage-hint .bottle-bar { width: 6px; flex-shrink: 0; }
 .vintage-hint > span:last-child { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; }
+.mapcard .abroad .chip .chip-qty { margin-left: 4px; color: var(--muted); font-weight: 400; }

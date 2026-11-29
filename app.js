@@ -9,7 +9,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.21.0 (29/11/2026)';
+const VERSION = '1.21.1 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -594,13 +594,14 @@ function homeBody() {
 /* ---------- Mode carte ---------- */
 function renderWineMap(results) {
   const qty = (b) => (S.tab !== 'all' && S.tab !== 'none' ? countIn(b, S.tab) : (b.quantity || 0));
-  const fr = {}, abroad = {}; let unknown = 0;
+  const fr = {}, abroad = {}, wines = {}; let unknown = 0;
   const keyOf = (b) => { const o = originOf(b); return o.kind === 'fr' ? 'r:' + o.region : o.kind === 'abroad' ? 'c:' + o.country : 'u:'; };
   for (const b of results) {
     const o = originOf(b), n = qty(b);
     if (o.kind === 'fr') fr[o.region] = (fr[o.region] || 0) + n;
     else if (o.kind === 'abroad') abroad[o.country] = (abroad[o.country] || 0) + n;
     else unknown += n;
+    if (o.kind !== 'fr') { const k = keyOf(b); wines[k] = (wines[k] || 0) + 1; } // nombre de fiches
   }
   const sel = S.mapSel && (S.mapSel.startsWith('r:') ? fr[S.mapSel.slice(2)] : S.mapSel.startsWith('c:') ? abroad[S.mapSel.slice(2)] : unknown) ? S.mapSel : null;
   const label = (r) => r.replace('Vallée du ', '');
@@ -618,7 +619,8 @@ function renderWineMap(results) {
     labels.push(`<text x="${x}" y="${(y + rad + 9).toFixed(1)}" class="lab">${esc(label(r))}</text>`);
   }
   svg += labels.join('') + '</svg>';
-  const chip = (key, text, n) => `<button type="button" class="chip" data-action="map-pick" data-v="${esc(key)}" aria-pressed="${sel === key}">${esc(text)}<b>${n}</b></button>`;
+  // Pastilles : nombre de vins (fiches), puis nombre de bouteilles entre parenthèses
+  const chip = (key, text, n) => `<button type="button" class="chip" data-action="map-pick" data-v="${esc(key)}" aria-pressed="${sel === key}">${esc(text)}<b>${wines[key] || 0}</b><span class="chip-qty">(${n} bouteille${n > 1 ? 's' : ''})</span></button>`;
   const abroadList = Object.entries(abroad).sort((a, b) => b[1] - a[1]);
   let html = `<section class="mapcard">${svg}
     ${abroadList.length || unknown ? `<div class="abroad">${abroadList.length ? `<span class="muted small">Hors de France</span><div class="pills">${abroadList.map(([c, n]) => chip('c:' + c, c, n)).join('')}</div>` : ''}
