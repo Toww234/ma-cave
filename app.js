@@ -9,7 +9,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.21.1 (29/11/2026)';
+const VERSION = '1.22.0 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -29,6 +29,9 @@ const S = {
 /* Icônes                                                               */
 /* ------------------------------------------------------------------ */
 const I = {
+  swEdit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+  swGlass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 7a3 3 0 01-6 0z"/><path d="M12 13v7M8 21h8"/></svg>',
+  swTrash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   list: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   map: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>',
@@ -544,12 +547,14 @@ function filteredTastings() {
 function tastingItem(h) {
   const gift = h.kind === 'gift';
   const when = new Date(h.drunk_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `<button type="button" class="bottle tasting" data-action="tasting-open" data-v="${esc(h.id)}">${colorDot(h.color, true)}
+  const row = `<button type="button" class="bottle tasting" data-action="tasting-open" data-v="${esc(h.id)}">${colorDot(h.color, true)}
     <span class="bottle-main"><span class="bottle-name">${esc(h.name)}${h.vintage ? ` <span class="muted">${esc(h.vintage)}</span>` : ''}</span>
       ${gift ? `<span class="pills"><span class="pill gift">Offerte${h.recipient ? ' à ' + esc(h.recipient) : ''}</span></span>`
         : h.rating ? `<span class="stars-txt" aria-label="${h.rating} sur 5">${starsText(h.rating)}</span>` : '<span class="muted small">Pas de note</span>'}
       ${h.comment ? `<span class="small comment">${esc(h.comment)}</span>` : ''}
       <span class="muted small">${when}${h.by_user ? ' · ' + esc(nameOf(h.by_user)) : ''}</span></span></button>`;
+  if (!canEditTasting(h)) return row;
+  return `<div class="swipe" data-left-only="1"><button type="button" class="swipe-act left del" data-action="sw-del-tasting" data-v="${esc(h.id)}" tabindex="-1"><span class="in">${I.swTrash}<span>Supprimer</span></span></button>${row}</div>`;
 }
 
 function homeBody() {
@@ -582,6 +587,7 @@ function homeBody() {
     <button data-action="display" data-v="map" aria-pressed="${mode === 'map'}">${I.map}Carte</button></div>`;
   if (mode === 'map' && results.length) return html + renderWineMap(results);
   html += `<div class="row-between"><h2 style="margin:0;font-size:16px">${esc(title)} · ${total(results)}</h2>${sortSelect('cave')}</div>`;
+  if (canWrite() && results.length && !swipeKnown()) html += '<p class="swipe-hint">Astuce : glissez un vin vers la gauche pour le modifier, vers la droite pour indiquer qu’il est bu.</p>';
   html += groupBottles(results).map(bottleItem).join('');
   if (!results.length) {
     html += S.bottles.length
@@ -637,6 +643,105 @@ function renderWineMap(results) {
   return html;
 }
 
+/** Plusieurs millésimes sur la ligne : on demande lequel. */
+async function pickVintage(idsCsv, title, inStock = false) {
+  const list = String(idsCsv || '').split(',').map(bottleById).filter((b) => b && (!inStock || (b.quantity || 0) > 0))
+    .sort((a, b) => (a.vintage || 0) - (b.vintage || 0));
+  if (list.length <= 1) return list[0]?.id || null;
+  return pickDialog({ title, options: list.map((b) => ({ value: b.id, label: `${b.vintage || 'Non millésimé'} · ${b.quantity || 0} bouteille${(b.quantity || 0) > 1 ? 's' : ''}` })) });
+}
+
+/* ---------- Glisser une ligne (gestes « swipe ») ---------- */
+const swipeKnown = () => { try { return localStorage.getItem('ma-cave-swipe-ok') === '1'; } catch { return true; } };
+const SWIPE_W = 96; // largeur du bouton révélé
+function closeSwipes(except) {
+  for (const w of document.querySelectorAll('.swipe.open')) {
+    if (w === except) continue;
+    w.classList.remove('open', 'open-left', 'open-right', 'show-left', 'show-right');
+    const r = w.lastElementChild; if (r) r.style.transform = '';
+  }
+}
+(function swipeEngine() {
+  let st = null, suppressClick = false;
+  document.addEventListener('pointerdown', (e) => {
+    const w = e.target.closest('.swipe');
+    if (!w || e.target.closest('.swipe-act') || e.pointerType === 'mouse' && e.button !== 0) { if (!w) closeSwipes(); return; }
+    closeSwipes(w);
+    const row = w.lastElementChild;
+    const base = w.classList.contains('open-left') ? SWIPE_W : w.classList.contains('open-right') ? -SWIPE_W : 0;
+    st = { w, row, x0: e.clientX, y0: e.clientY, base, dx: 0, active: false, id: e.pointerId };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+    if (!st.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st = null; return; } // défilement vertical
+      if (Math.abs(dx) < 10) return;
+      st.active = true; st.w.classList.add('dragging');
+    }
+    const hasLeft = !!st.w.querySelector('.swipe-act.left'), hasRight = !!st.w.querySelector('.swipe-act.right');
+    let x = st.base + dx;
+    if (!hasLeft) x = Math.min(0, x);
+    if (!hasRight) x = Math.max(0, x);
+    const max = st.w.offsetWidth;
+    x = Math.max(-max, Math.min(max, x));
+    st.dx = x;
+    st.w.classList.toggle('show-left', x > 0); st.w.classList.toggle('show-right', x < 0);
+    st.row.style.transform = `translateX(${x}px)`;
+  });
+  const end = (e) => {
+    if (!st || e.pointerId !== st.id) return;
+    const { w, row, dx, active } = st; st = null;
+    w.classList.remove('dragging');
+    if (!active) return;
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
+    const full = w.offsetWidth * 0.6;
+    if (Math.abs(dx) > full) { // glissé jusqu'au bout : action directe
+      row.style.transform = '';
+      w.classList.remove('open', 'open-left', 'open-right', 'show-left', 'show-right');
+      w.querySelector(dx > 0 ? '.swipe-act.left' : '.swipe-act.right')?.click();
+      return;
+    }
+    if (Math.abs(dx) > SWIPE_W * 0.5 && !swipeKnown()) { // geste découvert : on retire l'astuce
+      try { localStorage.setItem('ma-cave-swipe-ok', '1'); } catch { /* ignore */ }
+      document.querySelector('.swipe-hint')?.remove();
+    }
+    if (Math.abs(dx) > SWIPE_W * 0.5) {
+      const left = dx > 0;
+      row.style.transform = `translateX(${left ? SWIPE_W : -SWIPE_W}px)`;
+      w.classList.add('open', left ? 'open-left' : 'open-right'); w.classList.remove(left ? 'open-right' : 'open-left');
+    } else { row.style.transform = ''; w.classList.remove('open', 'open-left', 'open-right', 'show-left', 'show-right'); }
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('dragstart', (e) => { if (e.target.closest?.('.swipe')) e.preventDefault(); }); // pas de « glisser le lien »
+  document.addEventListener('pointercancel', (e) => { if (st && e.pointerId === st.id) { st.row.style.transform = ''; st.w.classList.remove('dragging'); st = null; } });
+  // Après un glissement, ou ligne ouverte : le toucher referme au lieu d'ouvrir la fiche
+  document.addEventListener('click', (e) => {
+    const w = e.target.closest('.swipe');
+    if (e.target.closest('.swipe-act')) return; // les boutons d'action passent toujours
+    if (suppressClick && w) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (w && w.classList.contains('open') && !e.target.closest('.swipe-act')) { e.preventDefault(); e.stopImmediatePropagation(); closeSwipes(); }
+  }, true);
+})();
+
+/* ---------- Pas de défilement de la page derrière une fenêtre ---------- */
+(function scrollLock() {
+  let lockedY = null, lockHash = '';
+  const sync = () => {
+    const open = !!document.querySelector('.modal-back');
+    const b = document.body;
+    if (open && lockedY === null) {
+      lockedY = window.scrollY; lockHash = location.hash;
+      Object.assign(b.style, { position: 'fixed', top: `-${lockedY}px`, left: '0', right: '0', width: '100%' });
+    } else if (!open && lockedY !== null) {
+      const y = lockedY; lockedY = null;
+      Object.assign(b.style, { position: '', top: '', left: '', right: '', width: '' });
+      if (location.hash === lockHash) window.scrollTo(0, y); // pas si on a changé de page entre-temps
+    }
+  };
+  new MutationObserver(sync).observe(document.body, { childList: true, subtree: true });
+})();
+
 function vintageBar(b) {
   const list = vintagesOf(b);
   if (list.length < 2 && !canWrite()) return '';
@@ -670,8 +775,15 @@ function bottleItem(b) {
   const app = (b.appellation || '').trim();
   const title = app || b.name;
   const name = app ? [b.name, b.producer && !norm(b.name).includes(norm(b.producer)) ? b.producer : ''].filter(Boolean).join(' · ') : (b.producer || '');
-  return `<a class="bottle-row" href="#/b/${esc(b.id)}"><span class="bottle-bar c-${esc(b.color || 'rouge')}" aria-label="${esc(COLORS[b.color] || '')}"></span>
+  const row = `<a class="bottle-row" href="#/b/${esc(b.id)}"><span class="bottle-bar c-${esc(b.color || 'rouge')}" aria-label="${esc(COLORS[b.color] || '')}"></span>
     <span class="bottle-main"><span class="bottle-app">${esc(title)}</span>${name && norm(name) !== norm(title) ? `<span class="bottle-sub">${esc(name)}</span>` : ''}${grapes ? `<span class="bottle-grapes">${esc(grapes)}</span>` : ''}</span></a>`;
+  if (!canWrite()) return row;
+  // Glisser : vers la droite → « Bue ? », vers la gauche → « Modifier »
+  const ids = members.map((m) => m.id).join(',');
+  return `<div class="swipe" data-ids="${esc(ids)}">
+    ${members.some((m) => (m.quantity || 0) > 0) ? `<button type="button" class="swipe-act left drink" data-action="sw-drink" data-ids="${esc(ids)}" tabindex="-1"><span class="in">${I.swGlass}<span>Bue ?</span></span></button>` : ''}
+    <button type="button" class="swipe-act right edit" data-action="sw-edit" data-ids="${esc(ids)}" tabindex="-1"><span class="in">${I.swEdit}<span>Modifier</span></span></button>
+    ${row}</div>`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -804,7 +916,8 @@ async function confirmDrink() {
     await loadData();
     modalRoot.innerHTML = ''; S.drink = null;
     toast((gift ? 'Bouteille offerte. ' : 'Santé ! ') + (quantity <= 0 ? 'C’était la dernière.' : `Plus que ${quantity} en stock.`));
-    renderBottle(b.id);
+    const h = location.hash || '#/';
+    if (h === '#/' || h === '#') renderHome(); else renderBottle(b.id); // ouvert depuis la liste : on y reste
   } catch (e) { toast('Erreur : ' + e.message, 4000); }
 }
 
@@ -1602,6 +1715,18 @@ const actions = {
     S.mapSel = el.dataset.v && S.mapSel !== el.dataset.v ? el.dataset.v : null;
     renderHome();
     if (S.mapSel) document.querySelector('.map-sel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  },
+  'sw-edit': async (el) => { closeSwipes(); const id = await pickVintage(el.dataset.ids, 'Modifier quel millésime ?'); if (id) go('#/edit/' + id); },
+  'sw-drink': async (el) => {
+    closeSwipes();
+    const id = await pickVintage(el.dataset.ids, 'Quel millésime avez-vous bu ?', true);
+    if (id) openDrink(id);
+  },
+  'sw-del-tasting': async (el) => {
+    closeSwipes();
+    if (!(await confirmDialog({ title: 'Supprimer cette dégustation ?', text: 'La note et le commentaire seront effacés. Le stock de la bouteille ne change pas : modifiez sa quantité si besoin.', ok: 'Supprimer', danger: true }))) return;
+    try { await S.store.deleteHistory(el.dataset.v); await afterTastingChange('Dégustation supprimée'); }
+    catch (e) { toast('Erreur : ' + e.message, 4500); }
   },
   'pair-dish': (el) => runPairing(el.dataset.v),
   'use-vintage': (el) => {
