@@ -1,6 +1,6 @@
 // Couche de données : Supabase (partagé) ou stockage local (mode démo).
 import { CONFIG } from './config.js';
-import { TEMPLATES } from './storages.js';
+import { TEMPLATES, withoutStorage } from './storages.js';
 
 const BOTTLE_FIELDS = ['name', 'gift_from', 'format', 'producer', 'appellation', 'region', 'country', 'color', 'vintage', 'grapes', 'quantity',
   'storage_id', 'slots', 'drink_from', 'drink_until', 'pairings', 'serving_temp', 'price', 'notes', 'photo', 'sources'];
@@ -35,7 +35,7 @@ class LocalStore {
   }
   async deleteStorage(id) {
     this.db.storages = this.db.storages.filter((s) => s.id !== id);
-    for (const b of this.db.bottles) if (b.storage_id === id) { b.storage_id = null; b.slots = []; }
+    for (const b of this.db.bottles) { const r = withoutStorage(b, id); if (r) Object.assign(b, r); }
     this.persist();
   }
   async listBottles() { return this.db.bottles.map((b) => ({ ...b })); }
@@ -141,7 +141,12 @@ class SupabaseStore {
     return this.chk(this.sb.from('storages').insert({ ...row, cave_id: this.cave.id, position: pos }));
   }
   async deleteStorage(id) {
-    await this.chk(this.sb.from('bottles').update({ storage_id: null, slots: [] }).eq('storage_id', id));
+    // Les fiches rangées en partie ailleurs gardent leurs autres emplacements
+    const all = await this.chk(this.sb.from('bottles').select('id, storage_id, slots').eq('cave_id', this.cave.id));
+    for (const b of all || []) {
+      const r = withoutStorage(b, id);
+      if (r) await this.chk(this.sb.from('bottles').update(r).eq('id', b.id));
+    }
     await this.chk(this.sb.from('storages').delete().eq('id', id));
   }
   async listBottles() { return this.chk(this.sb.from('bottles').select('*').eq('cave_id', this.cave.id).gt('quantity', 0)); }

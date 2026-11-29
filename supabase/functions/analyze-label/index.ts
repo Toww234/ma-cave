@@ -76,9 +76,14 @@ async function withGemini(image: string, mediaType: string) {
   const key = Deno.env.get('GEMINI_API_KEY')!;
   // On essaie le modèle choisi, puis des modèles de secours si Google l'a retiré.
   const models = [Deno.env.get('GEMINI_MODEL'), 'gemini-3.5-flash', 'gemini-3.1-flash-lite'].filter(Boolean) as string[];
-  let lastError = '';
-  for (const model of [...new Set(models)]) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  let lastError = '', busy = false, quota = false;
+  const call = (model: string, withThinking: boolean, ms: number) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    const generationConfig: Record<string, unknown> = { responseMimeType: 'application/json', temperature: 0.2 };
+    // Lire une étiquette ne demande pas de longue réflexion : réponse bien plus rapide
+    if (withThinking) generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
+    return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -86,17 +91,38 @@ async function withGemini(image: string, mediaType: string) {
           { inline_data: { mime_type: mediaType, data: image } },
           { text: prompt(new Date().getFullYear(), false) },
         ] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+        generationConfig,
       }),
-    });
-    const data = await res.json().catch(() => ({}));
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
+  };
+  const start = Date.now(), BUDGET = 45_000;
+  const list = [...new Set(models)];
+  // Modèle principal, modèle de secours tout de suite s'il est surchargé, puis un dernier essai du principal
+  const tries = [...list, list[0]];
+  for (let i = 0; i < tries.length; i++) {
+    const model = tries[i];
+    const left = BUDGET - (Date.now() - start);
+    if (left < 5000) break;
+    if (i === list.length) await new Promise((r) => setTimeout(r, 1000));
+    let res: Response;
+    try { res = await call(model, true, Math.min(25_000, left)); } catch { busy = true; continue; }
+    let data = await res.json().catch(() => ({}));
+    if (res.status === 400 && /thinking/i.test(data?.error?.message || '')) {
+      // ce modèle ne connaît pas le réglage de réflexion : on réessaie sans
+      try { res = await call(model, false, Math.min(25_000, BUDGET - (Date.now() - start))); } catch { busy = true; continue; }
+      data = await res.json().catch(() => ({}));
+    }
     if (res.status === 404) { lastError = `Modèle ${model} indisponible`; continue; }
-    if (res.status === 429) throw new UserError('Quota gratuit de reconnaissance atteint pour le moment. Réessayez un peu plus tard, ou remplissez la fiche à la main.', 429);
+    if (res.status === 429) { quota = true; continue; }
+    if (res.status >= 500) { busy = true; continue; }
     if (!res.ok) throw new UserError(data?.error?.message || `Erreur Gemini (${res.status})`);
     // deno-lint-ignore no-explicit-any
     const text = (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('\n');
     return { wine: extractJson(text), sources: [] as { url: string; title: string }[] };
   }
+  if (busy) throw new UserError('Le service de reconnaissance de Google est surchargé en ce moment. Réessayez dans quelques minutes, ou remplissez la fiche à la main.', 503);
+  if (quota) throw new UserError('Quota gratuit de reconnaissance atteint pour le moment. Réessayez un peu plus tard, ou remplissez la fiche à la main.', 429);
   throw new UserError(`${lastError}. Indiquez un modèle valide dans le secret GEMINI_MODEL (voir aistudio.google.com).`);
 }
 

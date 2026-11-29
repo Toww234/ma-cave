@@ -38,13 +38,18 @@ Deno.serve(async (req) => {
   const { action, cave_id, user_id } = body;
   if (!cave_id || !user_id) return json({ error: 'Requête incomplète' }, 400);
 
-  const { data: members, error: mErr } = await admin.from('cave_members').select('user_id, role').eq('cave_id', cave_id);
+  const { data: members, error: mErr } = await admin.from('cave_members').select('user_id, role, display_name').eq('cave_id', cave_id);
   if (mErr) return json({ error: mErr.message }, 500);
   const myRole = members?.find((m) => m.user_id === me)?.role;
   const target = members?.find((m) => m.user_id === user_id);
   if (!myRole) return json({ error: 'Vous ne faites pas partie de cette cave.' }, 403);
   if (!target) return json({ error: 'Cet utilisateur ne fait pas partie de la cave.' }, 404);
   const isAdmin = myRole === 'admin';
+  const myName = members?.find((m) => m.user_id === me)?.display_name || null;
+  // Note dans le journal de la cave (« Historique » dans l'appli)
+  const log = (action: string, details: string | null) => admin.from('activity').insert({
+    cave_id, user_id: me, actor_name: myName, action, entity: 'user', entity_id: user_id, label: target?.display_name || null, details,
+  });
 
   if (action === 'set_password') {
     if (!isAdmin && user_id !== me) return json({ error: 'Réservé aux administrateurs.' }, 403);
@@ -52,6 +57,7 @@ Deno.serve(async (req) => {
     if (password.length < 6) return json({ error: 'Le mot de passe doit faire au moins 6 caractères.' }, 400);
     const { error } = await admin.auth.admin.updateUserById(user_id, { password });
     if (error) return json({ error: error.message }, 500);
+    await log('update', user_id === me ? 'mot de passe' : 'mot de passe réinitialisé');
     return json({ ok: true });
   }
 
@@ -61,6 +67,7 @@ Deno.serve(async (req) => {
     if (target.role === 'admin' && admins <= 1) return json({ error: 'Il doit rester au moins un administrateur.' }, 400);
     const { error } = await admin.from('cave_members').delete().eq('cave_id', cave_id).eq('user_id', user_id);
     if (error) return json({ error: error.message }, 500);
+    await log('delete', user_id === me ? 'a quitté la cave' : null);
     // Plus aucune cave ? On supprime aussi le compte (l'e-mail pourra être réinvité plus tard).
     const { count } = await admin.from('cave_members').select('user_id', { count: 'exact', head: true }).eq('user_id', user_id);
     let deleted = false;

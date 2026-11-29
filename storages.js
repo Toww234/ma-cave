@@ -168,12 +168,84 @@ export function slotsDetail(storage, slots) {
   }));
 }
 
+
+/* ---------- Une fiche peut être rangée dans plusieurs rangements ----------
+ * En base : storage_id = rangement principal, slots = ses emplacements (« A1-g »).
+ * Les emplacements d'un autre rangement sont notés « <id du rangement>|A1-g ».
+ */
+export const SLOT_SEP = '|';
+
+/** Emplacements de la fiche dans un rangement donné (clés simples, une par bouteille). */
+export function slotsIn(b, sid) {
+  const out = [];
+  for (const raw of b?.slots || []) {
+    const i = raw.indexOf(SLOT_SEP);
+    if (i < 0) { if (b.storage_id === sid) out.push(raw); }
+    else if (raw.slice(0, i) === sid) out.push(raw.slice(i + 1));
+  }
+  return out;
+}
+
+/** Rangements où se trouve la fiche (le principal d'abord). */
+export function storageIdsOf(b) {
+  const ids = b?.storage_id ? [b.storage_id] : [];
+  for (const raw of b?.slots || []) {
+    const i = raw.indexOf(SLOT_SEP);
+    if (i > 0 && !ids.includes(raw.slice(0, i))) ids.push(raw.slice(0, i));
+  }
+  return ids;
+}
+
+export function inStorage(b, sid) { return storageIdsOf(b).includes(sid); }
+
+/** Nombre de bouteilles de la fiche dans un rangement (les non placées comptent dans le principal). */
+export function countIn(b, sid) {
+  const ids = storageIdsOf(b);
+  if (!ids.includes(sid)) return 0;
+  if (ids.length === 1) return b.quantity || 0;
+  const placed = (b.slots || []).length;
+  return slotsIn(b, sid).length + (sid === ids[0] ? Math.max(0, (b.quantity || 0) - placed) : 0);
+}
+
+/** Construit storage_id + slots à partir de { idRangement: [clés] } (ordre = ordre d'apparition). */
+export function encodePlaces(places, fallback = null) {
+  const ids = Object.keys(places).filter((id) => places[id]?.length);
+  const primary = ids[0] || fallback || null;
+  const slots = [];
+  for (const id of ids) for (const k of places[id]) slots.push(id === primary ? k : id + SLOT_SEP + k);
+  return { storage_id: primary, slots };
+}
+
+/** { idRangement: [clés] } pour une fiche. */
+export function placesOf(b) {
+  const places = {};
+  for (const id of storageIdsOf(b)) places[id] = slotsIn(b, id);
+  return places;
+}
+
+/** storage_id + slots d'une fiche une fois un rangement supprimé (null si elle n'y était pas). */
+export function withoutStorage(b, sid) {
+  const places = placesOf(b);
+  if (!(sid in places)) return null;
+  delete places[sid];
+  return encodePlaces(places, b.storage_id === sid ? null : b.storage_id);
+}
+
+/** Remet la fiche en ordre (ex. après avoir bu la dernière bouteille du rangement principal). */
+export function normalizePlaces(b) {
+  const ids = storageIdsOf(b);
+  if (ids.length < 2) return b;
+  const places = placesOf(b);
+  if (!places[ids[0]].length && ids.slice(1).some((id) => places[id].length)) delete places[ids[0]];
+  const { storage_id, slots } = encodePlaces(places, b.storage_id);
+  return { ...b, storage_id, slots };
+}
+
 /** occupation : clé -> liste de { bottle } (une entrée par bouteille physique). */
 export function occupancy(storage, bottles) {
   const occ = {};
   for (const b of bottles) {
-    if (b.storage_id !== storage.id) continue;
-    for (const s of b.slots || []) (occ[s] ||= []).push(b);
+    for (const s of slotsIn(b, storage.id)) (occ[s] ||= []).push(b);
   }
   return occ;
 }
@@ -399,8 +471,7 @@ export function fillInfo(storage, bottles) {
   const perSlot = {};
   let count = 0;
   for (const b of bottles) {
-    if (b.storage_id !== storage.id) continue;
-    for (const k of b.slots || []) {
+    for (const k of slotsIn(b, storage.id)) {
       if (!valid.has(k)) continue;
       count += 1;
       perSlot[k] = (perSlot[k] || 0) + (storage.type === 'cubes' ? bottleUnits(b) : 2);

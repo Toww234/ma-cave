@@ -3,10 +3,11 @@ import { createStore } from './store.js';
 import { REGIONS, GRAPES } from './lists.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
+  slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.17.5 (28/11/2026)';
+const VERSION = '1.18.0 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const app = document.getElementById('app');
@@ -114,11 +115,11 @@ function drinkStatus(b) {
 }
 
 function locationText(b) {
-  const st = storageById(b.storage_id);
-  if (!st) return 'Non rangée';
-  const sum = slotsSummary(st, b.slots);
+  const sts = storageIdsOf(b).map(storageById).filter(Boolean);
+  if (!sts.length) return 'Non rangée';
+  const parts = sts.map((st) => { const sum = slotsSummary(st, slotsIn(b, st.id)); return st.name + (sum ? ' · ' + sum : ''); });
   const unplaced = (b.quantity || 0) - (b.slots?.length || 0);
-  return st.name + (sum ? ' · ' + sum : '') + (unplaced > 0 && sum ? ` (+${unplaced} non placée${unplaced > 1 ? 's' : ''})` : '');
+  return parts.join(' / ') + (unplaced > 0 && b.slots?.length ? ` (+${unplaced} non placée${unplaced > 1 ? 's' : ''})` : '');
 }
 
 function matchesQuery(b, q) {
@@ -446,9 +447,9 @@ function filteredBottles({ ignoreTab = false } = {}) {
     if (S.stars) { const r = ratingOf(b); if (!r || r.avg < S.stars - 0.05) return false; } // « 3 ★ et + » : moyenne ≥ 3
     if (!advMatch(b)) return false;
     if (!ignoreTab) {
-      if (S.tab === 'none' && storageById(b.storage_id)) return false;
-      if (S.tab !== 'all' && S.tab !== 'none' && b.storage_id !== S.tab) return false;
-      if (S.slotFilter && !(b.slots || []).includes(S.slotFilter)) return false;
+      if (S.tab === 'none' && storageIdsOf(b).some(storageById)) return false;
+      if (S.tab !== 'all' && S.tab !== 'none' && !inStorage(b, S.tab)) return false;
+      if (S.slotFilter && !slotsIn(b, S.tab).includes(S.slotFilter)) return false;
     }
     return true;
   });
@@ -471,7 +472,7 @@ function renderHome() {
 
 function renderHomeInner() {
   if (S.tab !== 'all' && S.tab !== 'none' && !storageById(S.tab)) S.tab = 'all';
-  const unplaced = S.bottles.filter((b) => !storageById(b.storage_id));
+  const unplaced = S.bottles.filter((b) => !storageIdsOf(b).some(storageById));
   const starOptions = [['', 'Toutes les notes'], ['5', '★★★★★ 5'], ['4', '★★★★ 4 et +'], ['3', '★★★ 3 et +'], ['2', '★★ 2 et +'], ['1', '★ 1 et + (notés)']];
   const starSelect = `<button type="button" class="note-select${S.stars ? ' active' : ''}" data-action="pick-stars" aria-label="Filtrer par note">
     <span class="row-label">Note</span><span>${starOptions.find(([v]) => v === String(S.stars || ''))[1]}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
@@ -483,7 +484,7 @@ function renderHomeInner() {
       + `<button class="chip" data-action="soon" aria-pressed="${S.soon}"><span class="dot" style="background:#E0A030" aria-hidden="true"></span>À boire bientôt</button>`;
   const nTastings = S.history.length;
   const tabs = [{ id: 'all', label: 'Toutes', n: total(S.bottles) },
-    ...S.storages.map((s) => ({ id: s.id, label: s.name, n: total(S.bottles.filter((b) => b.storage_id === s.id)) })),
+    ...S.storages.map((s) => ({ id: s.id, label: s.name, n: S.bottles.reduce((n, b) => n + countIn(b, s.id), 0) })),
     ...(unplaced.length ? [{ id: 'none', label: 'Non rangées', n: total(unplaced) }] : [])]
     .map((t) => `<button class="tab" data-action="tab" data-v="${esc(t.id)}" aria-pressed="${S.tab === t.id}">${esc(t.label)}<small>${t.n}</small></button>`).join('');
 
@@ -548,7 +549,7 @@ function homeBody() {
   const results = sortBottles(filteredBottles());
   if (st) {
     const active = S.q || S.color || S.soon || S.stars || advCount();
-    const hits = new Set(active ? filteredBottles({ ignoreTab: true }).filter((b) => b.storage_id === st.id).flatMap((b) => b.slots || []) : []);
+    const hits = new Set(active ? filteredBottles({ ignoreTab: true }).flatMap((b) => slotsIn(b, st.id)) : []);
     if (S.slotFilter) hits.add(S.slotFilter);
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
       ${renderPlan(st, S.bottles, { hits, interactive: true })}
@@ -588,7 +589,7 @@ function bottleItem(b) {
 function renderBottle(id) {
   const b = bottleById(id);
   if (!b) return go('#/');
-  const st = storageById(b.storage_id);
+  const sts = storageIdsOf(b).map(storageById).filter(Boolean);
   const status = drinkStatus(b);
   const facts = [
     ['Appellation', b.appellation], ['Domaine', b.producer], ['Région', [b.region, b.country].filter(Boolean).join(', ')],
@@ -618,11 +619,13 @@ function renderBottle(id) {
     ${!empty && status && status.key !== 'wait' ? `<div class="notice">${status.key === 'past' ? 'La période idéale est passée : à ouvrir sans tarder.' : 'C’est le bon moment pour l’ouvrir.'}</div>` : ''}
     ${sugg ? `<section class="card"><div class="row-between"><h2>Suggestions</h2><span class="pill auto">AUTO</span></div>${suggestionRows(b)}</section>` : ''}
     <section class="card">
-      <div class="row-between"><h2>Où est-elle ?</h2><span class="muted small">${esc(st?.name || 'Non rangée')}</span></div>
-      ${st ? `${slotsDetail(st, b.slots).map((d) => `<div class="loc-line"><strong>${esc(d.group)}</strong><span class="muted">${esc(d.detail)}</span><span class="loc-n">×${d.count}</span></div>`).join('')
+      <div class="row-between"><h2>Où est-elle ?</h2><span class="muted small">${esc(sts.map((x) => x.name).join(' · ') || 'Non rangée')}</span></div>
+      ${sts.length ? sts.map((st) => { const mine = slotsIn(b, st.id); return `${sts.length > 1 ? `<h3 class="loc-store">${esc(st.name)}</h3>` : ''}
+        ${slotsDetail(st, mine).map((d) => `<div class="loc-line"><strong>${esc(d.group)}</strong><span class="muted">${esc(d.detail)}</span><span class="loc-n">×${d.count}</span></div>`).join('')
           || '<p style="margin:0;font-weight:500">Pas d’emplacement précis</p>'}
-        ${(b.quantity || 0) > (b.slots?.length || 0) && b.slots?.length ? `<p class="muted small" style="margin:0">${b.quantity - b.slots.length} non placée(s) sur le plan</p>` : ''}
-        ${renderPlan(st, [b], { hits: new Set(b.slots || []), small: true, hideFull: true }) /* seulement cette bouteille */}` : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
+        ${mine.length ? renderPlan(st, [b], { hits: new Set(mine), small: true, hideFull: true }) : ''}`; }).join('') /* seulement cette bouteille */
+        + ((b.quantity || 0) > (b.slots?.length || 0) && b.slots?.length ? `<p class="muted small" style="margin:0">${b.quantity - b.slots.length} non placée(s) sur le plan</p>` : '')
+        : '<p class="muted" style="margin:0">Modifiez la fiche pour lui choisir une place.</p>'}
     </section>
     ${tastings.length ? `<section class="card"><div class="row-between"><h2>Avis et dégustations</h2><span class="muted small">${tastings.length}</span></div>
       <div class="list-plain">${tastings.map(tastingItem).join('')}</div></section>` : ''}
@@ -662,7 +665,13 @@ function openDrink(id) {
   const b = bottleById(id);
   const distinct = [...new Set(b.slots || [])];
   const unplaced = (b.quantity || 0) - (b.slots?.length || 0);
-  const options = distinct.map((s) => ({ key: s, label: slotLabel(storageById(b.storage_id), s) }));
+  const multi = storageIdsOf(b).length > 1;
+  const options = distinct.map((raw) => {
+    const i = raw.indexOf('|');
+    const st = storageById(i < 0 ? b.storage_id : raw.slice(0, i));
+    const label = st ? slotLabel(st, i < 0 ? raw : raw.slice(i + 1)) : raw;
+    return { key: raw, label: multi && st ? `${st.name} · ${label}` : label };
+  });
   if (unplaced > 0 && options.length) options.push({ key: '', label: 'Non placée' });
   S.drink = { id, slot: options[0]?.key ?? '', rating: 0, comment: '', kind: 'drink', recipient: '', options };
   renderDrink();
@@ -699,7 +708,7 @@ async function confirmDrink() {
   try {
     const gift = d.kind === 'gift';
     await S.store.addHistory({ bottle_id: b.id, kind: gift ? 'gift' : 'drink', recipient: gift ? (d.recipient.trim() || null) : null, name: b.name, vintage: b.vintage || null, color: b.color, appellation: b.appellation || null, rating: gift ? null : (d.rating || null), comment: d.comment || null });
-    await S.store.saveBottle({ ...b, quantity: Math.max(0, quantity), slots: quantity <= 0 ? [] : slots });
+    await S.store.saveBottle(normalizePlaces({ ...b, quantity: Math.max(0, quantity), slots: quantity <= 0 ? [] : slots }));
     await loadData();
     modalRoot.innerHTML = ''; S.drink = null;
     toast((gift ? 'Bouteille offerte. ' : 'Santé ! ') + (quantity <= 0 ? 'C’était la dernière.' : `Plus que ${quantity} en stock.`));
@@ -755,11 +764,16 @@ async function afterTastingChange(msg) {
 /* Formulaire ajout / modification                                      */
 /* ------------------------------------------------------------------ */
 function newForm(b) {
-  if (b) return { ...b, vintage: b.vintage ?? '', price: b.price ?? '', slots: [...(b.slots || [])], pairings: [...(b.pairings || [])], sources: [...(b.sources || [])], auto: new Set(), editSugg: false };
+  if (b) {
+    // f.storage_id / f.slots = rangement affiché dans le formulaire ; f.other = emplacements dans les autres rangements
+    const places = placesOf(b), primary = storageIdsOf(b)[0] || null;
+    const other = {}; for (const [id, keys] of Object.entries(places)) if (id !== primary) other[id] = [...keys];
+    return { ...b, storage_id: primary, slots: [...(places[primary] || [])], other, vintage: b.vintage ?? '', price: b.price ?? '', pairings: [...(b.pairings || [])], sources: [...(b.sources || [])], auto: new Set(), editSugg: false };
+  }
   const lastStorage = localStorage.getItem('ma-cave-last-storage');
   return {
     name: '', format: 'standard', producer: '', appellation: '', region: '', country: '', color: 'rouge', vintage: '', grapes: '', quantity: 1,
-    storage_id: storageById(lastStorage) ? lastStorage : S.storages[0]?.id || null, slots: [],
+    storage_id: storageById(lastStorage) ? lastStorage : S.storages[0]?.id || null, slots: [], other: {},
     drink_from: null, drink_until: null, pairings: [], serving_temp: '', price: '', notes: '', photo: '', sources: [],
     auto: new Set(), analyzing: false, analyzeError: '', analyzed: false, editSugg: false,
   };
@@ -786,7 +800,9 @@ function renderForm() {
           <label class="btn primary">${I.camera}Appareil photo<input class="photo-input" type="file" accept="image/*" capture="environment"></label>
           <label class="btn">Galerie<input class="photo-input" type="file" accept="image/*"></label>
         </div></div>`;
-  const qtyPlaced = f.slots.length;
+  const placedIn = (id) => (id === f.storage_id ? f.slots : f.other[id] || []).length;
+  const qtyPlaced = f.slots.length + Object.entries(f.other).reduce((n, [id, k]) => n + (id === f.storage_id ? 0 : k.length), 0);
+  const elsewhere = S.storages.filter((s) => s.id !== f.storage_id && placedIn(s.id));
   app.innerHTML = `${demoBanner()}
   <div class="topbar"><a class="icon-btn ghost" href="${editing ? '#/b/' + esc(f.id) : '#/'}" aria-label="Fermer">${I.close}</a><h1>${editing ? 'Modifier la fiche' : 'Ajouter une bouteille'}</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
   <form class="page" id="bottleForm" style="padding-top:4px" novalidate>
@@ -823,18 +839,20 @@ function renderForm() {
 
     <section class="card" id="locCard">
       <h2>Où la ranger ?</h2>
-      <div class="pills">${S.storages.map((s) => `<button type="button" class="chip" data-action="f-storage" data-v="${esc(s.id)}" aria-pressed="${f.storage_id === s.id}">${esc(s.name)}</button>`).join('')}
+      <div class="pills">${S.storages.map((s) => `<button type="button" class="chip" data-action="f-storage" data-v="${esc(s.id)}" aria-pressed="${f.storage_id === s.id}">${esc(s.name)}${placedIn(s.id) ? ` <small class="chip-n">${placedIn(s.id)}</small>` : ''}</button>`).join('')}
         <button type="button" class="chip" data-action="f-storage" data-v="" aria-pressed="${!st}">Pas rangée</button></div>
+      ${S.storages.length > 1 ? '<p class="muted small" style="margin:0">Une partie ailleurs ? Choisissez un autre rangement et placez-y les bouteilles restantes : les places déjà choisies sont gardées.</p>' : ''}
       ${st ? `<p class="muted small" style="margin:0">${isMulti(st) ? 'Touchez un triangle autant de fois qu’il y a de bouteilles dedans.' : 'Touchez les places libres (pointillés) où vous posez les bouteilles.'}</p>
         ${renderPlan(st, S.bottles, { interactive: true, selected: countMap(f.slots), ignoreBottleId: f.id, selectedUnits: (k) => f.slots.filter((x) => x === k).length * bottleUnits(f), selectedColor: f.color, selectedFormat: f.format })}
         <div class="sel-list">${[...countMap(f.slots)].map(([k, n]) => `<span class="sel-chip">${esc(slotLabel(st, k))}${n > 1 ? ' ×' + n : ''}<button type="button" data-action="unslot" data-v="${esc(k)}" aria-label="Retirer ${esc(slotLabel(st, k))}">×</button></span>`).join('')}</div>
-        <p class="small" style="margin:0;font-weight:500">${qtyPlaced}/${f.quantity} bouteille${f.quantity > 1 ? 's' : ''} placée${qtyPlaced > 1 ? 's' : ''}</p>` : ''}
+        <p class="small" style="margin:0;font-weight:500">${qtyPlaced}/${f.quantity} bouteille${f.quantity > 1 ? 's' : ''} placée${qtyPlaced > 1 ? 's' : ''}${elsewhere.length ? ` (dont ${elsewhere.map((s) => `${placedIn(s.id)} dans ${esc(s.name)}`).join(', ')})` : ''}</p>` : ''}
     </section>
 
     ${fieldInput('gift_from', 'Reçue en cadeau de (facultatif)', { attrs: 'placeholder="ex. Tonton Jacques"' })}
     <div class="field"><label for="f-notes">Notes</label><textarea class="input" id="f-notes" data-f="notes" rows="3" placeholder="Offerte par…, à garder pour…">${esc(f.notes ?? '')}</textarea></div>
   </form>
-  <div class="bottom-bar"><button class="btn primary" data-action="save-bottle" ${f.analyzing ? 'disabled' : ''}>${editing ? 'Enregistrer' : `Ajouter ${f.quantity > 1 ? f.quantity + ' bouteilles' : 'à la cave'}`}</button></div>`;
+  <div class="bottom-bar">${editing ? '' : `<button class="btn" data-action="save-bottle-again" ${f.analyzing ? 'disabled' : ''} style="flex:1">Ajouter + une autre</button>`}
+    <button class="btn primary" data-action="save-bottle" ${f.analyzing ? 'disabled' : ''} style="flex:1.3">${editing ? 'Enregistrer' : `Ajouter ${f.quantity > 1 ? f.quantity + ' bouteilles' : 'à la cave'}`}</button></div>`;
 
   for (const pi of document.querySelectorAll('.photo-input')) {
     pi.onchange = (e) => { const file = e.target.files?.[0]; if (file) handlePhoto(file); };
@@ -946,12 +964,11 @@ function applyAnalysis(f, r) {
   if (Array.isArray(r.pairings)) f.pairings = r.pairings.filter(Boolean).slice(0, 6);
   if (r.serving_temp) f.serving_temp = r.serving_temp;
   if (typeof r.price_estimate === 'number' && !f.price) set('price', r.price_estimate);
-  if (r.description && !f.notes) f.notes = r.description;
   if (Array.isArray(r.sources)) f.sources = r.sources.slice(0, 5);
   if (r.confidence === 'faible') f.analyzeError = 'Reconnaissance incertaine : vérifiez bien les informations.';
 }
 
-async function saveBottle() {
+async function saveBottle({ again = false } = {}) {
   const f = S.form;
   if (!f.name.trim()) { toast('Indiquez au moins le nom du vin'); document.getElementById('f-name')?.focus(); return; }
   const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
@@ -966,12 +983,19 @@ async function saveBottle() {
       }
     }
   }
+  // Emplacements de tous les rangements (le rangement d'origine reste le principal s'il garde des places)
+  const all = { ...f.other };
+  if (st) all[st.id] = f.slots; else for (const k of Object.keys(all)) delete all[k];
+  const order = [...new Set([bottleById(f.id)?.storage_id, ...S.storages.map((x) => x.id)].filter((id) => id && storageById(id)))];
+  const places = {}; let left = Math.max(1, f.quantity);
+  for (const id of order) if (all[id]?.length && left > 0) { places[id] = all[id].slice(0, left); left -= places[id].length; }
+  const enc = encodePlaces(places, st ? st.id : null);
   const data = {
     format: f.format === 'large' ? 'large' : 'standard',
     id: f.id, name: f.name.trim(), producer: f.producer?.trim() || null, appellation: f.appellation?.trim() || null,
     region: f.region?.trim() || null, country: f.country?.trim() || null, color: f.color, vintage: int(f.vintage),
-    grapes: f.grapes?.trim() || null, quantity: Math.max(1, f.quantity), storage_id: st ? st.id : null,
-    slots: st ? f.slots.slice(0, Math.max(1, f.quantity)) : [], drink_from: int(f.drink_from), drink_until: int(f.drink_until),
+    grapes: f.grapes?.trim() || null, quantity: Math.max(1, f.quantity), storage_id: enc.storage_id,
+    slots: enc.slots, drink_from: int(f.drink_from), drink_until: int(f.drink_until),
     pairings: f.pairings, serving_temp: f.serving_temp || null, price: Number.isFinite(price) ? price : null,
     notes: f.notes?.trim() || null, photo: f.photo || null, sources: f.sources, gift_from: f.gift_from?.trim() || null,
   };
@@ -980,6 +1004,13 @@ async function saveBottle() {
     const id = await S.store.saveBottle(data);
     if (st) localStorage.setItem('ma-cave-last-storage', st.id);
     await loadData();
+    if (again) {
+      // Ajouts successifs : formulaire vierge, même rangement, sans repasser par l'accueil
+      S.form = newForm(); S.formSnap = snapForm(S.form);
+      renderForm(); window.scrollTo(0, 0);
+      toast(`« ${data.name} » ajoutée. Au suivant !`);
+      return;
+    }
     S.form = null;
     toast(f.id ? 'Fiche enregistrée' : 'Ajoutée à la cave');
     leaveEditTo('#/b/' + id);
@@ -1002,7 +1033,8 @@ function formSlot(key) {
     if (occ[key]?.length) { toast(`Place prise par : ${occ[key][0].name}`); return; }
     f.slots.push(key);
   }
-  if (f.slots.length > f.quantity) f.quantity = f.slots.length;
+  const placed = f.slots.length + Object.entries(f.other).reduce((n, [id, k]) => n + (id === f.storage_id ? 0 : k.length), 0);
+  if (placed > f.quantity) f.quantity = placed;
   renderForm();
 }
 
@@ -1254,10 +1286,20 @@ const actions = {
   'f-color': (el) => { S.form.color = el.dataset.v; S.form.auto.delete('color'); renderForm(); },
   qty: (el) => {
     const f = S.form; f.quantity = Math.max(1, Math.min(999, f.quantity + Number(el.dataset.v)));
-    if (f.slots.length > f.quantity) f.slots = f.slots.slice(0, f.quantity);
+    // Trop de places choisies : on en retire, d'abord dans le rangement affiché
+    let extra = f.slots.length + Object.values(f.other).reduce((n, k) => n + k.length, 0) - f.quantity;
+    if (extra > 0) { const cut = Math.min(extra, f.slots.length); f.slots = f.slots.slice(0, f.slots.length - cut); extra -= cut; }
+    for (const id of Object.keys(f.other)) if (extra > 0) { const cut = Math.min(extra, f.other[id].length); f.other[id] = f.other[id].slice(0, f.other[id].length - cut); extra -= cut; }
     renderForm();
   },
-  'f-storage': (el) => { S.form.storage_id = el.dataset.v || null; S.form.slots = []; renderForm(); },
+  'f-storage': (el) => {
+    const f = S.form, next = el.dataset.v || null;
+    if (next === f.storage_id) return;
+    if (!next) { f.other = {}; f.slots = []; f.storage_id = null; return renderForm(); } // « Pas rangée » : on retire toutes les places
+    if (f.storage_id) f.other[f.storage_id] = f.slots;
+    f.storage_id = next; f.slots = [...(f.other[next] || [])]; delete f.other[next];
+    renderForm();
+  },
   unslot: (el) => { const i = S.form.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.form.slots.splice(i, 1); renderForm(); },
   'force-update': async (el) => {
     el.disabled = true; el.textContent = 'Mise à jour…';
@@ -1376,6 +1418,7 @@ const actions = {
   },
   'toggle-sugg': () => { S.form.editSugg = !S.form.editSugg; renderForm(); },
   'save-bottle': () => saveBottle(),
+  'save-bottle-again': () => saveBottle({ again: true }),
   'rename-cave': async () => {
     const name = document.getElementById('caveNameEdit').value.trim();
     if (!name) return;
@@ -1404,7 +1447,7 @@ const actions = {
     S.sform = null; await loadData(); toast('Rangement enregistré'); leaveEditTo('#/settings');
   },
   'delete-storage': async () => {
-    const f = S.sform, n = total(S.bottles.filter((b) => b.storage_id === f.id));
+    const f = S.sform, n = S.bottles.reduce((m, b) => m + countIn(b, f.id), 0);
     if (!(await confirmDialog({ title: `Supprimer « ${f.name} » ?`, text: n ? `Ses ${n} bouteilles passeront dans « Non rangées ».` : 'Ce rangement est vide.', ok: 'Supprimer', danger: true }))) return;
     await S.store.deleteStorage(f.id); S.sform = null; await loadData(); toast('Rangement supprimé'); leaveEditTo('#/settings');
   },

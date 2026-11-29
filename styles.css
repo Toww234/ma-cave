@@ -464,3 +464,8 @@ button.sort-select span { white-space: nowrap; }
 .bt .bt-shine { fill: rgba(255,255,255,.28); }
 .bt.new circle:first-child { stroke: #4CC07A; stroke-width: 2; stroke-dasharray: 3 2; }
 .bt-more { fill: #fff; font: 700 9px Inter, sans-serif; }
+
+/* Fiche rangée dans plusieurs rangements */
+.chip .chip-n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
+.loc-store { margin: 6px 0 0; font-size: 14px; font-weight: 700; }
+.bottom-bar .btn { min-width: 0; }
