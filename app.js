@@ -5,11 +5,11 @@ import { MAP_W, MAP_H, FRANCE, WINE_REGIONS, CENTERS } from './francemap.js';
 import { DISH_LABELS, localPairing } from './pairing.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
-  slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces,
+  slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces, blockedOf,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.22.1 (29/11/2026)';
+const VERSION = '1.23.0 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -29,6 +29,7 @@ const S = {
 /* Icônes                                                               */
 /* ------------------------------------------------------------------ */
 const I = {
+  occ: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15L15 3M9 21L21 9M3 9l6-6M15 21l6-6"/></svg>',
   swEdit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
   swGlass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 7a3 3 0 01-6 0z"/><path d="M12 13v7M8 21h8"/></svg>',
   swTrash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
@@ -571,14 +572,17 @@ function homeBody() {
   let html = '';
   const st = storageById(S.tab);
   const results = sortBottles(filteredBottles());
+  if (st && S.occ?.sid === st.id) return html + renderOccEdit(st);
+  if (S.occ) S.occ = null;
   if (st) {
     const active = S.q || S.color || S.soon || S.stars || advCount();
     const hits = new Set(active ? filteredBottles({ ignoreTab: true }).flatMap((b) => slotsIn(b, st.id)) : []);
     if (S.slotFilter) hits.add(S.slotFilter);
     html += `<section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${describeStorage(st)}</span></div>
       ${renderPlan(st, S.bottles, { hits, interactive: true })}
-      <div class="legend">${Object.entries(COLORS).map(([k, l]) => `<span>${colorDot(k)}${l}</span>`).join('')}</div>
-      <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En surbrillance : ce qui correspond à votre recherche.' : ''}</p></section>`;
+      <div class="legend">${Object.entries(COLORS).map(([k, l]) => `<span>${colorDot(k)}${l}</span>`).join('')}${blockedOf(st).length ? '<span><span class="dot hatch" aria-hidden="true"></span>Occupé (hors cave)</span>' : ''}</div>
+      <p class="muted small" style="margin:0">Touchez un emplacement pour voir ce qu’il contient.${active ? ' En surbrillance : ce qui correspond à votre recherche.' : ''}</p>
+      ${isAdmin() ? `<button type="button" class="occ-btn" data-action="occ-start">${I.occ}Occuper des places</button>` : ''}</section>`;
   }
   if (S.slotFilter && st) {
     html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
@@ -644,6 +648,79 @@ function renderWineMap(results) {
       ${groupBottles(list).map(bottleItem).join('')}</section>`;
   } else html += '<p class="muted small" style="margin:0">Touchez une région ou un pays pour voir ses vins. Le chiffre = nombre de bouteilles.</p>';
   return html;
+}
+
+/* ---------- Places occupées hors cave (admins) ---------- */
+function renderOccEdit(st) {
+  const o = S.occ;
+  const sel = new Map(); for (const k of o.slots) sel.set(k, (sel.get(k) || 0) + 1);
+  return `<div class="occ-bar"><b>Touchez les places à occuper</b><span>${isMulti(st) ? 'Dans un triangle, chaque toucher ajoute une bouteille. ' : 'Touchez une place libre ; touchez-la à nouveau pour la retirer. '}Les vins déjà rangés ne changent pas.</span></div>
+    <div class="field"><label for="occLabel">Ce que c’est (facultatif)</label><input class="input" id="occLabel" value="${esc(o.label)}" placeholder="ex. Jus de pomme, bières…" autocomplete="off"></div>
+    <section class="card"><div class="row-between"><h2>${esc(st.name)}</h2><span class="muted small">${o.slots.length} place${o.slots.length > 1 ? 's' : ''}</span></div>
+      ${renderPlan(st, S.bottles, { interactive: true, selected: sel, selectedUnits: (k) => (sel.get(k) || 0) * 2, selectedColor: 'blocked', selectedFormat: 'standard' })}
+      ${o.slots.length ? `<div class="sel-list">${[...sel].map(([k, n]) => `<span class="sel-chip">${esc(slotLabel(st, k))}${n > 1 ? ' ×' + n : ''}<button type="button" data-action="occ-unslot" data-v="${esc(k)}" aria-label="Retirer ${esc(slotLabel(st, k))}">×</button></span>`).join('')}</div>` : ''}
+    </section>
+    <div class="occ-actions"><button type="button" class="btn" data-action="occ-cancel">Annuler</button>
+      <button type="button" class="btn primary" data-action="occ-save" ${o.slots.length ? '' : 'disabled'}>Enregistrer${o.slots.length ? ` ${o.slots.length} place${o.slots.length > 1 ? 's' : ''}` : ''}</button></div>`;
+}
+
+function occSlot(key) {
+  const o = S.occ, st = storageById(o.sid);
+  if (!st) return;
+  const occ = occupancy(st, S.bottles)[key] || [];
+  if (isMulti(st)) {
+    const mine = o.slots.filter((k) => k === key).length;
+    if (unitsOf(occ) + (mine + 1) * 2 > zoneCapacity(st)) { toast(`Ce triangle est plein (${zoneCapacity(st) / 2} bouteilles normales max)`); return; }
+    o.slots.push(key);
+  } else if (o.slots.includes(key)) o.slots = o.slots.filter((k) => k !== key);
+  else if (occ.length) { toast(`Place prise par : ${occ[0].name}`); return; }
+  else o.slots.push(key);
+  document.getElementById('homeBody').innerHTML = homeBody();
+}
+
+async function saveBlocked(st, blocked, msg) {
+  try {
+    await S.store.saveStorage({ ...st, config: { ...st.config, blocked } });
+    await loadData();
+    S.occ = null; modalRoot.innerHTML = '';
+    toast(msg); renderHome();
+  } catch (e) { toast('Erreur : ' + e.message, 4500); }
+}
+
+/** Toucher une place occupée : ce que c'est, et la libérer. */
+function openBlockedSheet(st, key) {
+  const groups = blockedOf(st).filter((g) => (g.slots || []).includes(key));
+  const wines = S.bottles.filter((b) => slotsIn(b, st.id).includes(key));
+  const when = (g) => g.at ? new Date(g.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+  modalRoot.innerHTML = `<div class="modal-back" data-action="modal-close"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="occT">
+    <h2 id="occT">${esc(slotLabel(st, key))}</h2>
+    ${groups.map((g) => { const here = g.slots.filter((k) => k === key).length; return `<div class="occ-info"><span class="dot hatch lg" aria-hidden="true"></span><span><strong>Occupé${g.label ? ' : ' + esc(g.label) : ''}</strong><br>
+      <span class="muted small">${here > 1 ? `${here} ici · ` : ''}${g.slots.length} place${g.slots.length > 1 ? 's' : ''} dans ce rangement${g.by ? ` · ajouté par ${esc(nameOf(g.by))}` : ''}${when(g) ? ` le ${when(g)}` : ''}</span></span></div>
+      ${isAdmin() ? `<div class="occ-actions"><button type="button" class="btn" data-action="occ-free-one" data-g="${esc(g.id)}" data-k="${esc(key)}">Libérer cette place</button>
+        ${g.slots.length > 1 ? `<button type="button" class="btn danger-text" data-action="occ-free-all" data-g="${esc(g.id)}">Tout libérer (${g.slots.length})</button>` : ''}</div>` : ''}`; }).join('')}
+    ${wines.length ? `<button type="button" class="link-btn" data-action="occ-show-wines" data-k="${esc(key)}">Voir aussi le${wines.length > 1 ? 's' : ''} vin${wines.length > 1 ? 's' : ''} de cette place</button>` : ''}
+    <button type="button" class="btn" data-action="modal-close">Fermer</button>
+  </div></div>`;
+}
+
+/** Fiche « Autre » (jus, bières…) → places occupées, puis on supprime la fiche. */
+async function convertToBlocked(b) {
+  const places = placesOf(b);
+  const ids = Object.keys(places).filter((id) => places[id].length && storageById(id));
+  if (!ids.length) { toast('Cette fiche n’a pas de place sur un plan : supprimez-la simplement.', 4000); return; }
+  const n = ids.reduce((m, id) => m + places[id].length, 0);
+  if (!(await confirmDialog({ title: 'En faire des places occupées ?', text: `Les ${n} place${n > 1 ? 's' : ''} de « ${b.name} » resteront marquées comme occupées sur le plan, et la fiche sera supprimée.`, ok: 'Convertir' }))) return;
+  try {
+    for (const id of ids) {
+      const st = storageById(id);
+      const blocked = [...blockedOf(st), { id: crypto.randomUUID?.() || String(Date.now()) + id, label: b.name, slots: places[id], by: S.user?.id || null, at: new Date().toISOString() }];
+      await S.store.saveStorage({ ...st, config: { ...st.config, blocked } });
+    }
+    await S.store.deleteBottle(b.id);
+    await loadData();
+    toast('Places occupées enregistrées, fiche supprimée');
+    go('#/');
+  } catch (e) { toast('Erreur : ' + e.message, 4500); }
 }
 
 /** Plusieurs millésimes sur la ligne : on demande lequel. */
@@ -840,6 +917,7 @@ function renderBottle(id) {
     ${b.notes ? `<section class="card"><h2>Notes</h2><p style="margin:0;white-space:pre-line">${esc(b.notes)}</p></section>` : ''}
     ${b.sources?.length ? `<section class="card sources"><h2>Sources des infos</h2>${b.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</section>` : ''}
     <p class="muted small" style="margin:0">${byLine(b.added_by, b.created_at, b.updated_by, b.updated_at)}</p>
+    ${isAdmin() && b.color === 'autre' && (b.slots || []).length ? `<button class="btn" data-action="to-blocked" data-id="${esc(b.id)}">Ce n’est pas du vin : en faire des places occupées</button>` : ''}
     ${canWrite() ? `<button class="btn danger" data-action="delete-bottle" data-id="${esc(b.id)}">Supprimer cette fiche</button>` : ''}
   </div>
   ${canWrite() ? `<div class="bottom-bar">
@@ -1731,6 +1809,27 @@ const actions = {
     try { await S.store.deleteHistory(el.dataset.v); await afterTastingChange('Dégustation supprimée'); }
     catch (e) { toast('Erreur : ' + e.message, 4500); }
   },
+  'occ-start': () => { S.occ = { sid: S.tab, label: '', slots: [] }; S.slotFilter = null; document.getElementById('homeBody').innerHTML = homeBody(); document.querySelector('.occ-bar')?.scrollIntoView({ block: 'start' }); },
+  'occ-cancel': () => { S.occ = null; document.getElementById('homeBody').innerHTML = homeBody(); },
+  'occ-unslot': (el) => { const i = S.occ.slots.lastIndexOf(el.dataset.v); if (i >= 0) S.occ.slots.splice(i, 1); document.getElementById('homeBody').innerHTML = homeBody(); },
+  'occ-save': () => {
+    const o = S.occ, st = storageById(o.sid); if (!st || !o.slots.length) return;
+    o.label = document.getElementById('occLabel')?.value.trim() || '';
+    const group = { id: crypto.randomUUID?.() || String(Date.now()), label: o.label, slots: [...o.slots], by: S.user?.id || null, at: new Date().toISOString() };
+    saveBlocked(st, [...blockedOf(st), group], `${o.slots.length} place${o.slots.length > 1 ? 's' : ''} occupée${o.slots.length > 1 ? 's' : ''}`);
+  },
+  'occ-free-one': (el) => {
+    const st = storageById(S.tab); if (!st) return;
+    const blocked = blockedOf(st).map((g) => {
+      if (g.id !== el.dataset.g) return g;
+      const slots = [...g.slots]; const i = slots.lastIndexOf(el.dataset.k); if (i >= 0) slots.splice(i, 1);
+      return { ...g, slots };
+    }).filter((g) => g.slots.length);
+    saveBlocked(st, blocked, 'Place libérée');
+  },
+  'occ-free-all': (el) => { const st = storageById(S.tab); if (st) saveBlocked(st, blockedOf(st).filter((g) => g.id !== el.dataset.g), 'Places libérées'); },
+  'occ-show-wines': (el) => { modalRoot.innerHTML = ''; S.slotFilter = el.dataset.k; renderHome(); },
+  'to-blocked': (el) => { const b = bottleById(el.dataset.id); if (b) convertToBlocked(b); },
   'pair-dish': (el) => runPairing(el.dataset.v),
   'use-vintage': (el) => {
     const src = bottleById(el.dataset.id); if (!src) return;
@@ -1797,6 +1896,8 @@ document.addEventListener('click', (e) => {
   if (slot) {
     e.preventDefault();
     if (S.form && (location.hash.startsWith('#/add') || location.hash.startsWith('#/edit'))) return formSlot(slot.dataset.slot);
+    if (S.occ) return occSlot(slot.dataset.slot);
+    { const st = storageById(S.tab); if (st && blockedOf(st).some((g) => (g.slots || []).includes(slot.dataset.slot))) return openBlockedSheet(st, slot.dataset.slot); }
     S.slotFilter = S.slotFilter === slot.dataset.slot ? null : slot.dataset.slot;
     document.getElementById('homeBody').innerHTML = homeBody();
     return;
@@ -1826,6 +1927,7 @@ document.addEventListener('input', (e) => {
     return;
   }
   if (t.dataset.combo && S.form) showCombo(t);
+  if (t.id === 'occLabel' && S.occ) { S.occ.label = t.value; return; }
   if (t.dataset.f && S.form) {
     const k = t.dataset.f;
     S.form[k] = k === 'pairings' ? t.value.split(',').map((s) => s.trim()).filter(Boolean) : t.value;

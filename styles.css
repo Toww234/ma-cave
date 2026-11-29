@@ -545,3 +545,16 @@ button.sort-select span { white-space: nowrap; }
 .swipe > .bottle.tasting { width: 100%; }
 .swipe > .bottle-row, .swipe > .bottle { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .swipe-hint { margin: 0; padding: 9px 12px; border-radius: 12px; background: var(--soft); color: var(--muted); font-size: 13px; line-height: 1.35; }
+
+/* Places occupées hors cave */
+:root { --blocked: repeating-linear-gradient(135deg, #8E8580 0 3px, #C9C1BA 3px 7px); }
+.cubes { --blocked: url(#hatch); }
+.dot.hatch { background: repeating-linear-gradient(135deg, #8E8580 0 2px, #C9C1BA 2px 5px); }
+.occ-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 1px dashed #A8977F; border-radius: 12px; background: var(--card); font: 600 14px Inter, sans-serif; color: var(--ink); cursor: pointer; }
+.occ-bar { background: var(--ink); color: #fff; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.occ-bar b { font-size: 15px; } .occ-bar span { font-size: 13px; opacity: .85; line-height: 1.35; }
+.occ-actions { display: flex; gap: 10px; }
+.occ-actions .btn { flex: 1; }
+.occ-info { display: flex; align-items: center; gap: 10px; background: var(--soft); border-radius: 12px; padding: 10px 12px; }
+.occ-info .dot.lg { width: 22px; height: 22px; }
+.btn.danger-text { color: #B3261E; }

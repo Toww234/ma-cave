@@ -241,10 +241,21 @@ export function normalizePlaces(b) {
   return { ...b, storage_id, slots };
 }
 
+/* ---------- Places occupées hors cave (jus, bières…) : pas de fiche, juste des places bloquées ----------
+ * Rangées dans storage.config.blocked = [{ id, label, slots: ['A1-g', …], by, at }]. */
+export function blockedOf(storage) { return Array.isArray(storage?.config?.blocked) ? storage.config.blocked : []; }
+/** Les groupes de places occupées, sous forme de « fausses bouteilles » pour le plan et le remplissage. */
+export function blockedBottles(storage) {
+  return blockedOf(storage).map((g) => ({
+    id: 'blk:' + g.id, blocked: true, groupId: g.id, color: 'blocked', format: 'standard', storage_id: storage.id,
+    name: 'Occupé' + (g.label ? ' : ' + g.label : ''), slots: [...(g.slots || [])], quantity: (g.slots || []).length,
+  }));
+}
+
 /** occupation : clé -> liste de { bottle } (une entrée par bouteille physique). */
-export function occupancy(storage, bottles) {
+export function occupancy(storage, bottles, { blocked = true } = {}) {
   const occ = {};
-  for (const b of bottles) {
+  for (const b of blocked ? [...bottles, ...blockedBottles(storage)] : bottles) {
     for (const s of slotsIn(b, storage.id)) (occ[s] ||= []).push(b);
   }
   return occ;
@@ -376,7 +387,7 @@ function fixedLayout(z, items, R, B, gap) {
  */
 export function renderPlan(storage, bottles, opts = {}) {
   const c = cfg(storage);
-  const occ = occupancy(storage, bottles.filter((b) => b.id !== opts.ignoreBottleId));
+  const occ = occupancy(storage, bottles.filter((b) => b.id !== opts.ignoreBottleId), { blocked: !opts.hideFull });
   const hits = opts.hits || new Set();
   const selected = opts.selected || new Map();
   const small = opts.small ? ' small' : '';
@@ -470,10 +481,10 @@ export function fillInfo(storage, bottles) {
   const valid = new Set(slotKeys(storage));
   const perSlot = {};
   let count = 0;
-  for (const b of bottles) {
+  for (const b of [...bottles, ...blockedBottles(storage)]) {
     for (const k of slotsIn(b, storage.id)) {
       if (!valid.has(k)) continue;
-      count += 1;
+      if (!b.blocked) count += 1; // les places occupées comptent dans le remplissage, pas dans les bouteilles
       perSlot[k] = (perSlot[k] || 0) + (storage.type === 'cubes' ? bottleUnits(b) : 2);
     }
   }
