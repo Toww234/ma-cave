@@ -54,6 +54,9 @@ class LocalStore {
   async analyzeLabel() {
     throw new Error('La reconnaissance d’étiquette fonctionne une fois Supabase et la clé Gemini configurés (voir GUIDE.md). En attendant, remplissez la fiche à la main.');
   }
+  async suggestPairing() {
+    throw new Error('Les suggestions de l’IA fonctionnent une fois Supabase et la clé Gemini configurés. Voici déjà les vins qui correspondent d’après leurs accords.');
+  }
   subscribe() { return () => {}; }
   async signOut() {}
   async listMembers() { return [{ user_id: 'demo', email: 'demo@exemple', display_name: 'Vous', role: 'admin' }]; }
@@ -168,21 +171,34 @@ class SupabaseStore {
     const rows = await this.chk(this.sb.from('history').delete().eq('id', id).select('id'));
     if (!rows?.length) throw new Error('Vous ne pouvez supprimer que vos propres dégustations.');
   }
+  /** Message d'erreur lisible pour un appel à la fonction analyze-label. */
+  async functionError(error) {
+    let msg = error.message;
+    const res = error.context;
+    if (res && typeof res.text === 'function') {
+      const raw = await res.text().catch(() => '');
+      let body = null; try { body = JSON.parse(raw); } catch { /* pas du JSON */ }
+      if (body?.error) msg = body.error;
+      else if (res.status === 546 || /WORKER_LIMIT|wall clock/i.test(raw)) msg = 'la fonction a mis trop de temps à répondre. Réessayez dans un instant.';
+      else if (res.status >= 500) msg = `la fonction « analyze-label » a planté (erreur ${res.status}). Regardez Supabase › Edge Functions › analyze-label › Logs.` + (raw ? ` Détail : ${String(body?.msg || body?.message || raw).slice(0, 160)}` : '');
+      else msg = `erreur ${res.status}` + (raw ? ` : ${raw.slice(0, 160)}` : '');
+    }
+    if (/Failed to send|fetch/i.test(msg)) msg = 'la fonction « analyze-label » ne répond pas. Vérifiez dans Supabase › Edge Functions qu’elle est bien déployée sous ce nom exact.';
+    return msg;
+  }
   async analyzeLabel(imageBase64) {
     const { data, error } = await this.sb.functions.invoke('analyze-label', { body: { image: imageBase64, mediaType: 'image/jpeg' } });
+    if (error) throw new Error('Reconnaissance impossible : ' + await this.functionError(error));
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+  /** Accords mets et vins : l'IA choisit parmi les vins en stock. */
+  async suggestPairing(dish, wines) {
+    const { data, error } = await this.sb.functions.invoke('analyze-label', { body: { mode: 'pairing', dish, wines } });
     if (error) {
-      let msg = error.message;
-      const res = error.context;
-      if (res && typeof res.text === 'function') {
-        const raw = await res.text().catch(() => '');
-        let body = null; try { body = JSON.parse(raw); } catch { /* pas du JSON */ }
-        if (body?.error) msg = body.error;
-        else if (res.status === 546 || /WORKER_LIMIT|wall clock/i.test(raw)) msg = 'la fonction a mis trop de temps à répondre. Réessayez dans un instant.';
-        else if (res.status >= 500) msg = `la fonction « analyze-label » a planté (erreur ${res.status}). Regardez Supabase › Edge Functions › analyze-label › Logs.` + (raw ? ` Détail : ${String(body?.msg || body?.message || raw).slice(0, 160)}` : '');
-        else msg = `erreur ${res.status}` + (raw ? ` : ${raw.slice(0, 160)}` : '');
-      }
-      if (/Failed to send|fetch/i.test(msg)) msg = 'la fonction « analyze-label » ne répond pas. Vérifiez dans Supabase › Edge Functions qu’elle est bien déployée sous ce nom exact.';
-      throw new Error('Reconnaissance impossible : ' + msg);
+      const msg = await this.functionError(error);
+      // Ancienne version de la fonction (sans le mode accords) : elle répond « Photo manquante »
+      throw new Error(/Photo manquante/i.test(msg) ? 'mettez à jour la fonction analyze-label dans Supabase pour activer les suggestions de l’IA.' : msg);
     }
     if (data?.error) throw new Error(data.error);
     return data;

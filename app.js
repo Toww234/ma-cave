@@ -1,14 +1,15 @@
 // Ma Cave — application principale
 import { createStore } from './store.js';
 import { REGIONS, GRAPES } from './lists.js';
+import { DISH_LABELS, localPairing } from './pairing.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
   slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.19.0 (29/11/2026)';
-const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
+const VERSION = '1.20.0 (29/11/2026)';
+const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const splitGrapes = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -307,6 +308,7 @@ async function route() {
       return;
     }
     case 'edit': { if (!canWrite()) return denied(); const b = bottleById(id); if (!b) return go('#/'); S.form = newForm(b); S.formSnap = snapForm(S.form); return renderForm(); }
+    case 'accords': return renderPairing();
     case 'settings': return renderSettings();
     case 'storage': if (!isAdmin()) return denied('Seuls les administrateurs modifient les rangements.'); return renderStorageEditor(id);
     case 'history': [S.history, S.activity] = await Promise.all([S.store.listHistory(), S.store.listActivity().catch(() => [])]); computeRatings(); return renderHistory();
@@ -509,6 +511,7 @@ function renderHomeInner() {
     </div>
     <label class="search">${I.search}<span class="sr-only">Rechercher</span>
       <input id="search" type="search" value="${esc(S.q)}" placeholder="${S.view === 'tastings' ? 'Vin, commentaire, personne…' : 'Nom, domaine, appellation, millésime…'}" autocomplete="off"></label>
+    ${S.view === 'cave' && S.bottles.length ? `<a class="pairing-link" href="#/accords">${I.fork}<span>Quel vin pour ce plat ?</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>` : ''}
     <div class="filter-rows">
       <div class="scroll-x" role="group" aria-label="${S.view === 'tastings' ? 'Filtres' : 'Type de vin'}">${chips}</div>
       <div class="filter-line">${starSelect}${S.view === 'cave' ? `<button type="button" class="chip more-filters${advCount() ? ' on' : ''}" data-action="more-filters">
@@ -792,6 +795,56 @@ async function afterTastingChange(msg) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Quel vin pour ce plat ? (#8)                                          */
+/* ------------------------------------------------------------------ */
+function renderPairing() {
+  const P = S.pairing || (S.pairing = { dish: '', local: [], ai: null });
+  const row = (b, why, rank) => `<a class="bottle-row pairing-row" href="#/b/${esc(b.id)}"><span class="bottle-bar c-${esc(b.color || 'rouge')}"></span>
+    <span class="bottle-main">${rank ? `<span class="pair-rank">${rank}</span>` : ''}<span class="bottle-name">${esc(b.name)}${b.vintage ? ` <span class="muted" style="font-weight:500">${esc(b.vintage)}</span>` : ''}</span>
+      ${why ? `<span class="pair-why">${esc(why)}</span>` : ''}<span class="bottle-grapes">${esc(locationText(b))}</span></span></a>`;
+  const ai = P.ai;
+  const aiIds = new Set(ai?.picks?.map((p) => p.id) || []);
+  const aiBlock = !P.dish ? '' : !ai ? ''
+    : ai.status === 'loading' ? '<div class="scan" aria-live="polite"><span class="scan-text"><strong>Le sommelier réfléchit…</strong><span>L’IA compare le plat à vos bouteilles</span></span><span class="spinner" aria-hidden="true"></span></div>'
+    : ai.status === 'error' ? `<div class="notice info">${esc(ai.error)}</div>`
+    : `<section class="card"><div class="row-between"><h2>L’avis du sommelier</h2><span class="pill auto">IA</span></div>
+        ${ai.ideal ? `<p class="muted" style="margin:0">${esc(ai.ideal)}</p>` : ''}
+        ${ai.picks.length ? `<div class="list-plain">${ai.picks.map((p, i) => { const b = bottleById(p.id); return b ? row(b, p.reason, i + 1) : ''; }).join('')}</div>`
+          : '<p style="margin:0">Aucune bouteille de la cave ne convient vraiment à ce plat.</p>'}</section>`;
+  const local = P.local.filter((r) => !aiIds.has(r.bottle.id)).slice(0, 8);
+  app.innerHTML = `${demoBanner()}
+  <div class="topbar"><a class="icon-btn ghost" href="#/" aria-label="Retour">${I.back}</a><h1>Quel vin pour ce plat ?</h1><a class="icon-btn home-btn" href="#/" aria-label="Accueil">${I.home}</a></div>
+  <div class="page" style="padding-top:4px">
+    <form class="pair-search" id="pairForm"><input class="input" id="pairDish" type="search" enterkeyhint="search" autocomplete="off" placeholder="ex. gibier, poisson blanc, raclette…" value="${esc(P.dish)}">
+      <button class="btn primary" type="submit">Chercher</button></form>
+    <div class="pills">${DISH_LABELS.map((l) => `<button type="button" class="chip" data-action="pair-dish" data-v="${esc(l)}" aria-pressed="${P.dish === l}">${esc(l)}</button>`).join('')}</div>
+    ${aiBlock}
+    ${P.dish && !(ai?.status === 'done' && !local.length) ? `<section class="card"><div class="row-between"><h2>${ai?.status === 'done' ? 'Autres pistes' : 'D’après les accords'}</h2><span class="muted small">${local.length}</span></div>
+      ${local.length ? `<div class="list-plain">${local.map((r) => row(r.bottle, r.why)).join('')}</div>`
+        : '<p class="muted" style="margin:0">Rien de plus d’après les accords enregistrés et les règles classiques.</p>'}</section>` : ''}
+  </div>`;
+  document.getElementById('pairForm').onsubmit = (e) => { e.preventDefault(); runPairing(document.getElementById('pairDish').value); };
+}
+
+async function runPairing(dish) {
+  dish = String(dish || '').trim();
+  const P = S.pairing;
+  P.dish = dish; P.local = localPairing(dish, S.bottles); P.ai = dish ? { status: 'loading' } : null;
+  renderPairing();
+  if (!dish) return;
+  const wines = S.bottles.filter((b) => (b.quantity || 0) > 0).map((b) => ({
+    id: b.id, name: b.name, appellation: b.appellation || undefined, region: b.region || undefined, color: b.color,
+    vintage: b.vintage || undefined, grapes: b.grapes || undefined, pairings: b.pairings?.length ? b.pairings : undefined,
+  }));
+  let ai;
+  try { const r = await S.store.suggestPairing(dish, wines); ai = { status: 'done', ideal: r.ideal || '', picks: (r.picks || []).filter((p) => bottleById(p.id)) }; }
+  catch (e) { ai = { status: 'error', error: e.message.startsWith('Les suggestions') ? e.message : 'Suggestions de l’IA indisponibles : ' + e.message }; }
+  if (S.pairing !== P || P.dish !== dish || !location.hash.startsWith('#/accords')) return; // l'utilisateur est passé à autre chose
+  P.ai = ai;
+  renderPairing();
+}
+
+/* ------------------------------------------------------------------ */
 /* Formulaire ajout / modification                                      */
 /* ------------------------------------------------------------------ */
 function newForm(b) {
@@ -875,7 +928,9 @@ function renderForm() {
       ${f.editSugg ? `<div class="grid-2">
           <div class="field"><label for="f-df">Idéal à partir de</label><input class="input" id="f-df" data-f="drink_from" inputmode="numeric" value="${esc(f.drink_from ?? '')}"></div>
           <div class="field"><label for="f-du">Idéal jusqu’en</label><input class="input" id="f-du" data-f="drink_until" inputmode="numeric" value="${esc(f.drink_until ?? '')}"></div></div>
-        <div class="field"><label for="f-pa">Accords (séparés par des virgules)</label><input class="input" id="f-pa" data-f="pairings" value="${esc(f.pairings.join(', '))}"></div>
+        <div class="field"><label for="f-pa">Accords</label>
+          <div class="pills">${DISH_LABELS.map((l) => `<button type="button" class="chip" data-action="pa-toggle" data-v="${esc(l)}" aria-pressed="${f.pairings.includes(l)}">${esc(l)}</button>`).join('')}</div>
+          <input class="input" id="f-pa" data-f="pairings" value="${esc(f.pairings.join(', '))}" placeholder="Ou précisez, séparés par des virgules"></div>
         <div class="field"><label for="f-st">Température de service</label><input class="input" id="f-st" data-f="serving_temp" value="${esc(f.serving_temp ?? '')}"></div>` : ''}
       <button type="button" class="link-btn" data-action="toggle-sugg" style="align-self:flex-start">${f.editSugg ? 'Terminer' : 'Ajuster les suggestions'}</button>
       ${f.sources.length ? `<div class="sources"><span class="muted small">Sources :</span>${f.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('')}</div>` : ''}
@@ -1462,6 +1517,12 @@ const actions = {
   'save-bottle': () => saveBottle(),
   'save-bottle-again': () => saveBottle({ again: true }),
   // Changer de millésime sans empiler l'historique (le retour ramène à la liste)
+  'pa-toggle': (el) => {
+    const f = S.form, v = el.dataset.v;
+    f.pairings = f.pairings.includes(v) ? f.pairings.filter((x) => x !== v) : [...f.pairings, v];
+    renderForm();
+  },
+  'pair-dish': (el) => runPairing(el.dataset.v),
   'go-vintage': (el) => { if (el.getAttribute('aria-pressed') !== 'true') location.replace(location.pathname + location.search + '#/b/' + el.dataset.id); },
   'rename-cave': async () => {
     const name = document.getElementById('caveNameEdit').value.trim();

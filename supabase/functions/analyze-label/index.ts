@@ -1,5 +1,6 @@
 // Ma Cave — fonction « analyze-label »
-// Reçoit la photo d'une étiquette et renvoie une fiche pré-remplie (JSON).
+// 1) Reçoit la photo d'une étiquette et renvoie une fiche pré-remplie (JSON).
+// 2) Mode « pairing » : reçoit un plat + les vins en stock et propose les meilleurs accords.
 // Les clés API restent ici, jamais dans l'appli.
 //
 // Deux moteurs possibles (secrets à définir dans Supabase › Edge Functions › Secrets) :
@@ -54,7 +55,6 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, avec exactemen
   "pairings": ["3 à 5 accords courts en français, ex. Agneau rôti"],
   "serving_temp": "ex. 16–18 °C, ou null",
   "price_estimate": ${withSearch ? 'prix moyen en euros (nombre) ou null' : 'null'},
-  "description": "une phrase de présentation du vin, ou null",
   "confidence": "haute | moyenne | faible"
 }
 Si une information est illisible ou inconnue, mets null plutôt que d'inventer. Effervescents (champagne, crémant…) : color = "bulles".`;
@@ -72,7 +72,8 @@ function extractJson(text: string) {
 }
 
 /* ---------------- Gemini (gratuit) ---------------- */
-async function withGemini(image: string, mediaType: string) {
+// deno-lint-ignore no-explicit-any
+async function geminiText(parts: any[]): Promise<string> {
   const key = Deno.env.get('GEMINI_API_KEY')!;
   // On essaie le modèle choisi, puis des modèles de secours si Google l'a retiré.
   const models = [Deno.env.get('GEMINI_MODEL'), 'gemini-3.5-flash', 'gemini-3.1-flash-lite'].filter(Boolean) as string[];
@@ -87,10 +88,7 @@ async function withGemini(image: string, mediaType: string) {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [
-          { inline_data: { mime_type: mediaType, data: image } },
-          { text: prompt(new Date().getFullYear(), false) },
-        ] }],
+        contents: [{ role: 'user', parts }],
         generationConfig,
       }),
       signal: ctrl.signal,
@@ -118,12 +116,61 @@ async function withGemini(image: string, mediaType: string) {
     if (res.status >= 500) { busy = true; continue; }
     if (!res.ok) throw new UserError(data?.error?.message || `Erreur Gemini (${res.status})`);
     // deno-lint-ignore no-explicit-any
-    const text = (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('\n');
-    return { wine: extractJson(text), sources: [] as { url: string; title: string }[] };
+    return (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('\n');
   }
   if (busy) throw new UserError('Le service de reconnaissance de Google est surchargé en ce moment. Réessayez dans quelques minutes, ou remplissez la fiche à la main.', 503);
   if (quota) throw new UserError('Quota gratuit de reconnaissance atteint pour le moment. Réessayez un peu plus tard, ou remplissez la fiche à la main.', 429);
   throw new UserError(`${lastError}. Indiquez un modèle valide dans le secret GEMINI_MODEL (voir aistudio.google.com).`);
+}
+
+async function withGemini(image: string, mediaType: string) {
+  const text = await geminiText([{ inline_data: { mime_type: mediaType, data: image } }, { text: prompt(new Date().getFullYear(), false) }]);
+  return { wine: extractJson(text), sources: [] as { url: string; title: string }[] };
+}
+
+/* ---------------- Accords mets et vins ---------------- */
+type CaveWine = { id: string; name?: string; appellation?: string; region?: string; color?: string; vintage?: number; grapes?: string; pairings?: string[] };
+
+function pairingPrompt(dish: string, wines: CaveWine[], year: number) {
+  const list = wines.map((w) => [
+    `id=${w.id}`, w.name, w.appellation, w.region, w.color, w.vintage, w.grapes, w.pairings?.length ? `accords: ${w.pairings.join(', ')}` : '',
+  ].filter(Boolean).join(' | ')).join('\n');
+  return `Tu es sommelier. Nous sommes en ${year}. Plat prévu : « ${dish} ».
+Voici les vins disponibles dans la cave (un par ligne) :
+${list}
+
+Choisis dans CETTE liste uniquement les 1 à 5 vins qui iront le mieux avec ce plat, du meilleur au moins bon.
+Écarte ceux qui ne conviennent pas. Si aucun ne convient vraiment, renvoie une liste vide.
+Réponds UNIQUEMENT avec un objet JSON valide :
+{
+  "ideal": "en une phrase courte, le type de vin idéal pour ce plat",
+  "picks": [{ "id": "id exact du vin", "reason": "une phrase courte et concrète : pourquoi il va avec ce plat" }]
+}`;
+}
+
+async function suggestPairing(provider: string, dish: string, wines: CaveWine[]) {
+  const text = provider === 'gemini'
+    ? await geminiText([{ text: pairingPrompt(dish, wines, new Date().getFullYear()) }])
+    : await claudeText(pairingPrompt(dish, wines, new Date().getFullYear()));
+  const out = extractJson(text);
+  const ids = new Set(wines.map((w) => w.id));
+  // deno-lint-ignore no-explicit-any
+  const picks = (Array.isArray(out.picks) ? out.picks : []).filter((p: any) => ids.has(String(p?.id))).slice(0, 5)
+    // deno-lint-ignore no-explicit-any
+    .map((p: any) => ({ id: String(p.id), reason: String(p.reason || '') }));
+  return { ideal: typeof out.ideal === 'string' ? out.ideal : '', picks };
+}
+
+async function claudeText(text: string) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: Deno.env.get('ANTHROPIC_MODEL') || 'claude-sonnet-5-5', max_tokens: 1200, messages: [{ role: 'user', content: text }] }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new UserError(data?.error?.message || `Erreur Claude (${res.status})`);
+  // deno-lint-ignore no-explicit-any
+  return (data.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
 }
 
 /* ---------------- Claude (payant, avec recherche web) ---------------- */
@@ -187,12 +234,25 @@ Deno.serve(async (req) => {
   }
 
   let image: string, mediaType: string;
+  // deno-lint-ignore no-explicit-any
+  let body: any;
   try {
-    const body = await req.json();
+    body = await req.json();
     image = String(body.image || '');
     mediaType = body.mediaType || 'image/jpeg';
   } catch {
     return json({ error: 'Requête invalide' }, 400);
+  }
+  if (body.mode === 'pairing') {
+    const dish = String(body.dish || '').trim().slice(0, 200);
+    const wines = (Array.isArray(body.wines) ? body.wines : []).slice(0, 300);
+    if (!dish || !wines.length) return json({ error: 'Plat ou liste de vins manquant' }, 400);
+    try {
+      return json(await suggestPairing(provider, dish, wines));
+    } catch (e) {
+      if (e instanceof UserError) return json({ error: e.message.replace('reconnaissance', 'suggestion').replace(', ou remplissez la fiche à la main', '') }, e.status);
+      return json({ error: 'Erreur inattendue : ' + (e as Error).message }, 500);
+    }
   }
   if (!image || image.length > 6_000_000) return json({ error: 'Photo manquante ou trop lourde' }, 400);
 

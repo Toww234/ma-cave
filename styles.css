@@ -480,3 +480,14 @@ button.sort-select span { white-space: nowrap; }
 .vintages { display: flex; flex-wrap: wrap; gap: 8px; }
 .vintages .chip small { opacity: .7; margin-left: 2px; }
 .vintages .add-vintage { text-decoration: none; border-style: dashed; }
+
+/* Quel vin pour ce plat ? (#8) */
+.pairing-link { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-weight: 600; text-decoration: none; }
+.pairing-link svg:first-child { width: 20px; height: 20px; flex-shrink: 0; }
+.pairing-link span { flex: 1; }
+.pair-search { display: flex; gap: 8px; }
+.pair-search .input { flex: 1; min-width: 0; }
+.pairing-row .bottle-main { position: relative; }
+.pair-rank { position: absolute; right: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px Inter, sans-serif; display: grid; place-items: center; }
+.pairing-row .bottle-name { padding-right: 28px; }
+.pair-why { font-size: 13.5px; line-height: 1.35; }
