@@ -9,7 +9,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.22.0 (29/11/2026)';
+const VERSION = '1.22.1 (29/11/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -142,7 +142,7 @@ function matchesQuery(b, q) {
 /* ---------- Tris ---------- */
 const SORTS = {
   cave: {
-    drink: 'À boire en premier', name: 'Nom (A → Z)', recent: 'Ajout le plus récent', rating: 'Mieux notés',
+    drink: 'À boire en premier', name: 'Appellation (A → Z)', recent: 'Ajout le plus récent', rating: 'Mieux notés',
     vintageNew: 'Millésime récent', vintageOld: 'Millésime ancien', qty: 'Plus grande quantité',
   },
   tastings: { recent: 'Plus récentes', old: 'Plus anciennes', rating: 'Mieux notées', name: 'Nom du vin (A → Z)' },
@@ -159,17 +159,20 @@ function sortSelect(view) {
     <span>${SORTS[view][cur]}</span><svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
 }
 const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'fr');
+// La liste affiche l'appellation en titre (ou le nom s'il n'y en a pas) : c'est elle qui sert à l'ordre alphabétique
+const titleOf = (b) => String(b.appellation || '').trim() || String(b.name || '');
+const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b), 'fr', { sensitivity: 'base' }) || byName(a, b) || (a.vintage || 0) - (b.vintage || 0);
 function sortBottles(list) {
   const mode = getSort('cave');
   const r = (b) => ratingOf(b)?.avg ?? -1;
   const cmp = {
-    drink: (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999) || byName(a, b),
-    name: byName,
+    drink: (a, b) => (a.drink_until || 9999) - (b.drink_until || 9999) || byTitle(a, b),
+    name: byTitle,
     recent: (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')),
-    rating: (a, b) => r(b) - r(a) || byName(a, b),
-    vintageNew: (a, b) => (b.vintage || 0) - (a.vintage || 0) || byName(a, b),
-    vintageOld: (a, b) => (a.vintage || 9999) - (b.vintage || 9999) || byName(a, b),
-    qty: (a, b) => (b.quantity || 0) - (a.quantity || 0) || byName(a, b),
+    rating: (a, b) => r(b) - r(a) || byTitle(a, b),
+    vintageNew: (a, b) => (b.vintage || 0) - (a.vintage || 0) || byTitle(a, b),
+    vintageOld: (a, b) => (a.vintage || 9999) - (b.vintage || 9999) || byTitle(a, b),
+    qty: (a, b) => (b.quantity || 0) - (a.quantity || 0) || byTitle(a, b),
   }[mode];
   return [...list].sort(cmp);
 }
