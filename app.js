@@ -6,11 +6,11 @@ import { DISH_LABELS, localPairing } from './pairing.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
   slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces, blockedOf,
-  bulkSlotMax, planSide, clayetteSideView,
+  bulkSlotMax, planSide, clayetteSideView, bulkMax,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.24.0 (27/12/2026)';
+const VERSION = '1.24.1 (27/12/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -1570,10 +1570,11 @@ function renderStorageEditor(id) {
     ${tg('layers', '2 couches', `Une 2ᵉ couche posée dans les creux de la première (${Math.max(0, c.cols - 1)} bouteilles)`)}
     ${tg('depth', 'Double profondeur', 'Une rangée devant (culot vers la porte) et une au fond (goulot vers la porte), tête-bêche')}
     ${tg('bulk', 'Bas de la cave en vrac', 'Sans clayette : on compte juste les bouteilles')}
-    ${c.bulk ? num('bulkMax', 'Bouteilles max en vrac', 1, 200) : ''}
+    ${c.bulk ? `<div class="grid-2">${num('bulkCols', 'Vrac : bouteilles en bas', 1, 14)}${num('bulkRows', 'Vrac : rangées en hauteur', 1, 10)}</div>
+      <span class="muted small" style="margin-top:-6px">Les bouteilles s’empilent en quinconce : ${c.bulkCols || 7}, puis ${Math.max(1, (c.bulkCols || 7) - 1)} dans les creux, puis ${c.bulkCols || 7}…</span>` : ''}
     <div class="field"><label for="sc-rowLabel">Nom d’une clayette</label><input class="input" id="sc-rowLabel" data-sc="rowLabel" value="${esc(c.rowLabel || 'Clayette')}"></div>
     <div class="sum-box">Par clayette : ${+c.layers === 2 && c.cols > 1 ? `(${c.cols} en bas + ${c.cols - 1} en haut)` : `${c.cols} bouteilles`}${+c.depth === 2 ? ' × 2 profondeurs' : ''} = <b>${perShelf} bouteilles</b><br>
-      Total : ${c.rows} × ${perShelf}${c.bulk ? ` + ${c.bulkMax || 20} en vrac` : ''} = <b>${c.rows * perShelf + (c.bulk ? (+c.bulkMax || 20) : 0)} bouteilles</b></div>`;
+      Total : ${c.rows} × ${perShelf}${c.bulk ? ` + ${bulkMax(c)} en vrac` : ''} = <b>${c.rows * perShelf + bulkMax(c)} bouteilles</b></div>`;
   }
   if (f.type === 'losanges') dims = `<div class="field"><label for="sc-rowCounts">Alvéoles par rangée, de haut en bas</label>
     <input class="input" id="sc-rowCounts" data-sc="rowCounts" inputmode="numeric" value="${esc(rowCounts(c).join(', '))}" placeholder="ex. 3, 2, 3">
@@ -1597,7 +1598,7 @@ function renderStorageEditor(id) {
 }
 
 function clampConfig(f) {
-  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12], zoneMax: [1, 12], bulkMax: [1, 200] };
+  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12], zoneMax: [1, 12], bulkMax: [1, 200], bulkCols: [1, 14], bulkRows: [1, 10] };
   for (const [k, [a, b]] of Object.entries(lim)) {
     if (k in f.config) f.config[k] = Math.min(b, Math.max(a, parseInt(f.config[k], 10) || a));
   }

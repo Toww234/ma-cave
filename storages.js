@@ -18,7 +18,7 @@ export const TYPES = {
   clayettes: {
     label: 'Cave à clayettes (empilées, double profondeur)',
     desc: 'Clayettes avec 2 couches de bouteilles (la 2ᵉ dans les creux) et une rangée devant + une au fond.',
-    defaults: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: false, bulkMax: 20, rowLabel: 'Clayette' },
+    defaults: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: false, bulkCols: 7, bulkRows: 5, rowLabel: 'Clayette' },
   },
   losanges: {
     label: 'Casier en losanges',
@@ -31,7 +31,7 @@ export const TYPES = {
 export const TEMPLATES = [
   { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3, zoneMax: 3 } },
   { name: 'Cave à vin', type: 'grille', config: { rows: 7, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' } },
-  { name: 'Cave à clayettes', type: 'clayettes', config: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: true, bulkMax: 20, rowLabel: 'Clayette' } },
+  { name: 'Cave à clayettes', type: 'clayettes', config: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: true, bulkCols: 7, bulkRows: 5, rowLabel: 'Clayette' } },
   { name: 'Casier bois', type: 'losanges', config: { rowCounts: [3, 2, 3] } },
   { name: 'Portant mural', type: 'grille', config: { rows: 3, cols: 3, style: 'portant', rowLabel: 'Rang', lastRowLabel: '' } },
 ];
@@ -67,7 +67,17 @@ const SIDE = { a: 'devant', f: 'fond' }, LAYER = { b: 'bas', h: 'haut' };
 export function clayetteSides(c) { return +c.depth === 2 ? ['a', 'f'] : ['a']; }
 export function clayetteLayers(c) { return +c.layers === 2 && c.cols > 1 ? ['b', 'h'] : ['b']; }
 const layerCount = (c, l) => (l === 'h' ? c.cols - 1 : c.cols);
-export function bulkMax(c) { return c.bulk ? Math.max(1, parseInt(c.bulkMax, 10) || 20) : 0; }
+/** Vrac du bas : bouteilles empilées en quinconce, rangées de n puis n−1 dans les creux, sur une hauteur donnée. */
+export function bulkRowsOf(c) {
+  const n = Math.max(1, Math.min(14, parseInt(c.bulkCols, 10) || 7));
+  const h = Math.max(1, Math.min(10, parseInt(c.bulkRows, 10) || 5));
+  return Array.from({ length: h }, (_, r) => (r % 2 && n > 1 ? n - 1 : n)); // du bas vers le haut
+}
+export function bulkMax(c) {
+  if (!c.bulk) return 0;
+  if (c.bulkCols == null && c.bulkRows == null && c.bulkMax) return Math.max(1, parseInt(c.bulkMax, 10) || 20); // ancien réglage
+  return sum(bulkRowsOf(c));
+}
 function parseClayette(key) {
   const m = /^c(\d+)-([af])([bh])(\d+)$/.exec(key);
   return m ? { row: +m[1], side: m[2], layer: m[3], i: +m[4] } : null;
@@ -442,21 +452,24 @@ export function clayetteSideView(storage, bottles, key) {
     return { ...p, used };
   });
   const two = clayetteLayers(c).length > 1, deep = clayetteSides(c).length > 1;
-  const y = (l) => (l === 'h' && two ? 62 : 88);
-  // Bouteille de profil : corps + goulot ; dir = +1 goulot vers la droite (fond), -1 vers la gauche (porte)
-  const bottle = (x, yy, dir, on, here) => {
-    const cls = `cl-b${on ? '' : ' off'}${here ? ' here' : ''}`;
-    const body = dir > 0 ? `<rect x="${x}" y="${yy - 11}" width="78" height="22" rx="9"/><rect x="${x + 76}" y="${yy - 5}" width="34" height="10" rx="4"/>`
-      : `<rect x="${x + 32}" y="${yy - 11}" width="78" height="22" rx="9"/><rect x="${x}" y="${yy - 5}" width="34" height="10" rx="4"/>`;
+  // Couche du haut posée dans les creux de celle du bas : à peine plus haute qu'un diamètre
+  const y = (l) => (l === 'h' && two ? 66 : 88);
+  // Bouteille de profil (corps 78 + épaule/goulot 34). dir +1 : culot à gauche, goulot vers la droite.
+  const bottle = (x, yy, dir, on, here, back) => {
+    const cls = `cl-b${on ? '' : ' off'}${here ? ' here' : ''}${back ? ' back' : ''}`;
+    const body = dir > 0
+      ? `<rect x="${x}" y="${yy - 11}" width="80" height="22" rx="9"/><path d="M${x + 78} ${yy - 11}q12 0 16 6h16v10h-16q-4 6-16 6z"/>`
+      : `<rect x="${x + 30}" y="${yy - 11}" width="80" height="22" rx="9"/><path d="M${x + 32} ${yy - 11}q-12 0-16 6h-16v10h16q4 6 16 6z"/>`;
     return `<g class="${cls}">${body}</g>`;
   };
-  let svg = `<svg viewBox="0 0 320 128" class="cl-sideview" aria-hidden="true"><rect x="16" y="100" width="288" height="5" rx="2" class="cl-shelf"/>`;
-  for (const p of parts) {
+  // Comme sur les photos : les goulots du fond s'avancent entre ceux de devant (les deux rangées se chevauchent)
+  const X0 = 58;
+  let svg = `<svg viewBox="0 0 320 128" class="cl-sideview" aria-hidden="true"><rect x="${X0 - 6}" y="100" width="${deep ? 220 : 124}" height="5" rx="2" class="cl-shelf"/>`;
+  for (const p of [...parts].sort((u, v) => (u.side === 'f' ? -1 : 1) - (v.side === 'f' ? -1 : 1))) { // le fond dessiné derrière
     const here = p.side === k.side && p.layer === k.layer;
-    // devant : culot côté porte (gauche), goulot vers le fond ; fond : goulot vers la porte, entre les bouteilles de devant
-    svg += p.side === 'a' ? bottle(20, y(p.layer), +1, p.used, here) : bottle(deep ? 190 : 20, y(p.layer), deep ? -1 : 1, p.used, here);
+    svg += p.side === 'a' ? bottle(X0, y(p.layer), +1, p.used, here) : bottle(X0 + 96, y(p.layer), -1, p.used, here, true);
   }
-  svg += `<text x="20" y="124" class="cl-t">◀ Porte</text><text x="300" y="124" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
+  svg += `<text x="${X0 - 6}" y="124" class="cl-t">◀ Porte</text><text x="${X0 + (deep ? 214 : 118)}" y="124" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
   const lines = parts.map((p) => `<div class="cl-count${p.side === k.side && p.layer === k.layer ? ' here' : ''}"><span>${esc((partName(c, p.side, p.layer) || 'places').replace(/^./, (x) => x.toUpperCase()))}</span><b>${p.used} / ${p.n}</b></div>`).join('');
   return `<div class="cl-side-card">${svg}<div class="cl-counts">${lines}</div></div>`;
 }
@@ -543,9 +556,14 @@ export function renderPlan(storage, bottles, opts = {}) {
     if (c.bulk) {
       const list = occ.vrac || [];
       const sel = selected.get('vrac') || 0;
-      const shown = [...list.map((b) => b.color || 'rouge'), ...Array(sel).fill(opts.selectedColor || 'rouge')].slice(0, 24);
+      const fill = [...list.map((b) => b.color || 'rouge'), ...Array(sel).fill('__new')];
+      // Pile en quinconce, remplie par le bas (une bouteille = une place, dans l'ordre)
+      const rowsUp = c.bulkCols == null && c.bulkRows == null && c.bulkMax ? [bulkMax(c)] : bulkRowsOf(c);
+      let k = 0;
+      const lines = rowsUp.map((n) => { let l = ''; for (let i = 0; i < n; i++, k++) { const col = fill[k]; l += col ? `<span class="${col === '__new' ? 'new' : ''}" style="${col === '__new' ? '' : `background:var(--${col})`}"></span>` : '<span class="free"></span>'; } return `<span class="cl-bulk-line">${l}</span>`; });
+      const extra = fill.length > k ? `<span class="cl-bulk-more">+${fill.length - k}</span>` : '';
       html += `<${tag} class="cl-bulk plan-slot${hits.has('vrac') ? ' hit' : ''}${sel ? ' sel' : ''}" data-slot="vrac" aria-label="${esc(`Bas de la cave, en vrac : ${list.length} sur ${bulkMax(c)}`)}">
-        <span class="cl-bulk-dots">${shown.map((col) => `<span style="background:var(--${col})"></span>`).join('')}</span>
+        <span class="cl-bulk-pile">${lines.reverse().join('')}${extra}</span>
         <span class="g-label">Vrac · ${list.length + sel}/${bulkMax(c)}</span></${endTag}>`;
     }
     return html + '</div>';
@@ -578,7 +596,7 @@ export function describeStorage(storage) {
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
   if (storage.type === 'clayettes') {
     const per = clayetteParts(c).reduce((n, p) => n + p.n, 0);
-    return `${c.rows} clayettes × ${per} places${+c.layers === 2 ? ' · 2 couches' : ''}${+c.depth === 2 ? ' · double profondeur' : ''}${c.bulk ? ` · vrac ${bulkMax(c)}` : ''}`;
+    return `${c.rows} clayettes × ${per} places${+c.layers === 2 ? ' · 2 couches' : ''}${+c.depth === 2 ? ' · double profondeur' : ''}${c.bulk ? ` · vrac ${bulkMax(c)} (${bulkRowsOf(c).length} rangs)` : ''}`;
   }
   if (storage.type === 'losanges') { const rc = rowCounts(c); const t = topSlots(c); return `${sum(rc)} alvéoles (${rc.join('-')})${t ? ` + ${t} dessus` : ''}`; }
   return '';
