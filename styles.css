@@ -617,3 +617,10 @@ button.sort-select span { white-space: nowrap; }
 .cl-sideview .cl-b.here path { stroke: #E0A030; stroke-width: 2.5; stroke-dasharray: none; }
 .cl-sideview { max-height: 190px; }
 .cl-sideview .cl-t { font-size: 8px; }
+.cl-side-head { display: flex; align-items: center; justify-content: space-between; color: #E9E4E8; }
+.cl-side-head b { font-size: 14px; }
+.cl-side-head .icon-btn { color: #E9E4E8; font-size: 24px; line-height: 1; width: 40px; height: 40px; }
+.cl-side-head .icon-btn:disabled { opacity: .3; }
+/* places vides : silhouette pleine discrète plutôt que des pointillés qui se croisent */
+.cl-sideview .cl-b.off path { fill: #26262B; stroke: #4A4A52; stroke-dasharray: none; }
+.cl-sideview .cl-b.off.here path { stroke: #E0A030; }

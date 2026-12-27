@@ -444,8 +444,9 @@ function fixedLayout(z, items, R, B, gap) {
 export const planSide = {};
 
 /** Vue de côté d'une clayette : 2 couches × devant / fond, culots devant vers la porte, goulots du fond vers la porte. */
-export function clayetteSideView(storage, bottles, key) {
+export function clayetteSideView(storage, bottles, key, opts = {}) {
   const c = cfg(storage), k = parseClayette(key);
+  const mark = opts.highlight !== false;
   if (storage.type !== 'clayettes' || !k) return '';
   const occ = occupancy(storage, bottles);
   const parts = clayetteParts(c).map((p) => {
@@ -477,12 +478,17 @@ export function clayetteSideView(storage, bottles, key) {
   // Ordre de dessin : le fond derrière, et dans chaque rangée la couche du haut derrière celle du bas
   const rank = (p) => (p.side === 'f' ? 0 : 2) + (p.layer === 'h' ? 0 : 1);
   for (const p of [...parts].sort((u, v) => rank(u) - rank(v))) {
-    const here = p.side === k.side && p.layer === k.layer;
+    const here = mark && p.side === k.side && p.layer === k.layer;
     svg += p.side === 'a' ? bottle(X0, y(p.layer), +1, p, here) : bottle(X0 + L - OVER, y(p.layer), -1, p, here, true);
   }
   svg += `<text x="${X0 - 6}" y="126" class="cl-t">◀ Porte</text><text x="${X0 + width + 6}" y="126" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
-  const lines = parts.map((p) => `<div class="cl-count${p.side === k.side && p.layer === k.layer ? ' here' : ''}"><span>${esc((partName(c, p.side, p.layer) || 'places').replace(/^./, (x) => x.toUpperCase()))}</span><b>${p.used} / ${p.n}</b></div>`).join('');
-  return `<div class="cl-side-card">${svg}<div class="cl-counts">${lines}</div></div>`;
+  const lines = parts.map((p) => `<div class="cl-count${mark && p.side === k.side && p.layer === k.layer ? ' here' : ''}"><span>${esc((partName(c, p.side, p.layer) || 'places').replace(/^./, (x) => x.toUpperCase()))}</span><b>${p.used} / ${p.n}</b></div>`).join('');
+  const name = `${c.rowLabel || 'Clayette'} ${k.row}`;
+  const nav = opts.nav ? `<div class="cl-side-head">
+      <button type="button" class="icon-btn ghost" data-action="side-row" data-v="${k.row - 1}" ${k.row <= 1 ? 'disabled' : ''} aria-label="Clayette précédente">‹</button>
+      <b>${esc(name)} · vue de côté</b>
+      <button type="button" class="icon-btn ghost" data-action="side-row" data-v="${k.row + 1}" ${k.row >= c.rows ? 'disabled' : ''} aria-label="Clayette suivante">›</button></div>` : '';
+  return `<div class="cl-side-card">${nav}${svg}<div class="cl-counts">${lines}</div></div>`;
 }
 
 export function renderPlan(storage, bottles, opts = {}) {
