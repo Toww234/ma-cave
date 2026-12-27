@@ -15,6 +15,11 @@ export const TYPES = {
     desc: 'Des rangées (clayettes, rangs) avec un nombre de places fixe.',
     defaults: { rows: 6, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' },
   },
+  clayettes: {
+    label: 'Cave à clayettes (empilées, double profondeur)',
+    desc: 'Clayettes avec 2 couches de bouteilles (la 2ᵉ dans les creux) et une rangée devant + une au fond.',
+    defaults: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: false, bulkMax: 20, rowLabel: 'Clayette' },
+  },
   losanges: {
     label: 'Casier en losanges',
     desc: 'Casier accordéon en bois : alvéoles en quinconce, nombre libre par rangée.',
@@ -26,6 +31,7 @@ export const TYPES = {
 export const TEMPLATES = [
   { name: 'Meuble à cubes', type: 'cubes', config: { rows: 2, cols: 3, zoneMax: 3 } },
   { name: 'Cave à vin', type: 'grille', config: { rows: 7, cols: 3, style: 'cave', rowLabel: 'Clayette', lastRowLabel: 'Fond' } },
+  { name: 'Cave à clayettes', type: 'clayettes', config: { rows: 7, cols: 6, layers: 2, depth: 2, bulk: true, bulkMax: 20, rowLabel: 'Clayette' } },
   { name: 'Casier bois', type: 'losanges', config: { rowCounts: [3, 2, 3] } },
   { name: 'Portant mural', type: 'grille', config: { rows: 3, cols: 3, style: 'portant', rowLabel: 'Rang', lastRowLabel: '' } },
 ];
@@ -54,6 +60,26 @@ export function topSlots(c) {
   return c.topExtra ? Math.max(0, rowCounts(c)[0] - 1) : 0;
 }
 
+/* ---------- Cave à clayettes ----------
+ * Clé d'une place : « c3-ab2 » = clayette 3, a(vant)/f(ond), b(as)/h(aut), place 2. « vrac » = bas de la cave, en vrac.
+ * Bouteilles tête-bêche : devant, culot vers la porte ; au fond, goulot vers la porte (entre celles de devant). */
+const SIDE = { a: 'devant', f: 'fond' }, LAYER = { b: 'bas', h: 'haut' };
+export function clayetteSides(c) { return +c.depth === 2 ? ['a', 'f'] : ['a']; }
+export function clayetteLayers(c) { return +c.layers === 2 && c.cols > 1 ? ['b', 'h'] : ['b']; }
+const layerCount = (c, l) => (l === 'h' ? c.cols - 1 : c.cols);
+export function bulkMax(c) { return c.bulk ? Math.max(1, parseInt(c.bulkMax, 10) || 20) : 0; }
+function parseClayette(key) {
+  const m = /^c(\d+)-([af])([bh])(\d+)$/.exec(key);
+  return m ? { row: +m[1], side: m[2], layer: m[3], i: +m[4] } : null;
+}
+/** Places d'une clayette par sous-rangée : { 'ab': n, 'ah': n, 'fb': n, 'fh': n } */
+export function clayetteParts(c) {
+  const out = [];
+  for (const sd of clayetteSides(c)) for (const l of clayetteLayers(c)) out.push({ side: sd, layer: l, n: layerCount(c, l) });
+  return out;
+}
+const partName = (c, side, layer) => [clayetteSides(c).length > 1 ? SIDE[side] : '', clayetteLayers(c).length > 1 ? LAYER[layer] : ''].filter(Boolean).join(' ');
+
 function rowName(c, i) {
   const last = i === c.rows - 1 && c.lastRowLabel;
   return last ? c.lastRowLabel : `${c.rowLabel || 'Rang'} ${i + 1}`;
@@ -73,6 +99,9 @@ export function slotKeys(storage) {
     for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) for (const z of ZONES) keys.push(`${letter(r)}${k + 1}-${z}`);
   } else if (storage.type === 'grille') {
     for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) keys.push(`r${r + 1}-${k + 1}`);
+  } else if (storage.type === 'clayettes') {
+    for (let r = 1; r <= c.rows; r++) for (const p of clayetteParts(c)) for (let i = 1; i <= p.n; i++) keys.push(`c${r}-${p.side}${p.layer}${i}`);
+    if (c.bulk) keys.push('vrac');
   } else if (storage.type === 'losanges') {
     for (let n = 1; n <= sum(rowCounts(c)); n++) keys.push(`k${n}`);
     for (let n = 1; n <= topSlots(c); n++) keys.push(`kt${n}`);
@@ -92,11 +121,16 @@ export function unitsOf(list) { return (list || []).reduce((n, b) => n + bottleU
 export function isMulti(storage) {
   return storage.type === 'cubes';
 }
+/** Emplacement qui accepte plusieurs bouteilles sans triangle (le vrac d'une cave à clayettes) : son maximum, sinon 0. */
+export function bulkSlotMax(storage, key) {
+  return storage?.type === 'clayettes' && key === 'vrac' ? bulkMax(cfg(storage)) : 0;
+}
 
 export function capacity(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return c.rows * c.cols * 4 * (parseInt(c.zoneMax, 10) || 3); // en bouteilles normales
   if (storage.type === 'grille') return c.rows * c.cols;
+  if (storage.type === 'clayettes') return c.rows * clayetteParts(c).reduce((n, p) => n + p.n, 0) + bulkMax(c);
   return sum(rowCounts(c)) + topSlots(c);
 }
 
@@ -113,6 +147,11 @@ export function slotLabel(storage, key) {
     if (!m) return key;
     return `${rowName(c, +m[1] - 1)} · ${posName(c, +m[2] - 1)}`;
   }
+  if (storage.type === 'clayettes') {
+    if (key === 'vrac') return 'Bas de la cave (vrac)';
+    const k = parseClayette(key); if (!k) return key;
+    return `${c.rowLabel || 'Clayette'} ${k.row} · ${[partName(c, k.side, k.layer), `place ${k.i}`].filter(Boolean).join(', ')}`;
+  }
   if (storage.type === 'losanges') return key.startsWith('kt') ? `Dessus · place ${key.slice(2)}` : `Alvéole ${key.slice(1)}`;
   return key;
 }
@@ -127,6 +166,11 @@ function slotParts(storage, key) {
   if (storage.type === 'grille') {
     const m = /^r(\d+)-(\d+)$/.exec(key);
     if (m) return { group: rowName(c, +m[1] - 1), part: posName(c, +m[2] - 1) };
+  }
+  if (storage.type === 'clayettes') {
+    if (key === 'vrac') return { group: 'Bas de la cave', part: 'vrac' };
+    const k = parseClayette(key);
+    if (k) return { group: `${c.rowLabel || 'Clayette'} ${k.row}`, part: partName(c, k.side, k.layer) || `place ${k.i}` };
   }
   if (storage.type === 'losanges') {
     return key.startsWith('kt') ? { group: 'Dessus', part: `place ${key.slice(2)}` } : { group: 'Alvéoles', part: key.slice(1) };
@@ -385,6 +429,38 @@ function fixedLayout(z, items, R, B, gap) {
  * opts.interactive : les emplacements sont des boutons (data-slot)
  * opts.ignoreBottleId : bouteille en cours d'édition (ses places comptent comme libres)
  */
+/** Profondeur affichée (devant / fond) pour chaque cave à clayettes. */
+export const planSide = {};
+
+/** Vue de côté d'une clayette : 2 couches × devant / fond, culots devant vers la porte, goulots du fond vers la porte. */
+export function clayetteSideView(storage, bottles, key) {
+  const c = cfg(storage), k = parseClayette(key);
+  if (storage.type !== 'clayettes' || !k) return '';
+  const occ = occupancy(storage, bottles);
+  const parts = clayetteParts(c).map((p) => {
+    let used = 0; for (let i = 1; i <= p.n; i++) used += (occ[`c${k.row}-${p.side}${p.layer}${i}`] || []).length;
+    return { ...p, used };
+  });
+  const two = clayetteLayers(c).length > 1, deep = clayetteSides(c).length > 1;
+  const y = (l) => (l === 'h' && two ? 62 : 88);
+  // Bouteille de profil : corps + goulot ; dir = +1 goulot vers la droite (fond), -1 vers la gauche (porte)
+  const bottle = (x, yy, dir, on, here) => {
+    const cls = `cl-b${on ? '' : ' off'}${here ? ' here' : ''}`;
+    const body = dir > 0 ? `<rect x="${x}" y="${yy - 11}" width="78" height="22" rx="9"/><rect x="${x + 76}" y="${yy - 5}" width="34" height="10" rx="4"/>`
+      : `<rect x="${x + 32}" y="${yy - 11}" width="78" height="22" rx="9"/><rect x="${x}" y="${yy - 5}" width="34" height="10" rx="4"/>`;
+    return `<g class="${cls}">${body}</g>`;
+  };
+  let svg = `<svg viewBox="0 0 320 128" class="cl-sideview" aria-hidden="true"><rect x="16" y="100" width="288" height="5" rx="2" class="cl-shelf"/>`;
+  for (const p of parts) {
+    const here = p.side === k.side && p.layer === k.layer;
+    // devant : culot côté porte (gauche), goulot vers le fond ; fond : goulot vers la porte, entre les bouteilles de devant
+    svg += p.side === 'a' ? bottle(20, y(p.layer), +1, p.used, here) : bottle(deep ? 190 : 20, y(p.layer), deep ? -1 : 1, p.used, here);
+  }
+  svg += `<text x="20" y="124" class="cl-t">◀ Porte</text><text x="300" y="124" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
+  const lines = parts.map((p) => `<div class="cl-count${p.side === k.side && p.layer === k.layer ? ' here' : ''}"><span>${esc((partName(c, p.side, p.layer) || 'places').replace(/^./, (x) => x.toUpperCase()))}</span><b>${p.used} / ${p.n}</b></div>`).join('');
+  return `<div class="cl-side-card">${svg}<div class="cl-counts">${lines}</div></div>`;
+}
+
 export function renderPlan(storage, bottles, opts = {}) {
   const c = cfg(storage);
   const occ = occupancy(storage, bottles.filter((b) => b.id !== opts.ignoreBottleId), { blocked: !opts.hideFull });
@@ -446,6 +522,35 @@ export function renderPlan(storage, bottles, opts = {}) {
     return html + '</div>';
   }
 
+  if (storage.type === 'clayettes') {
+    const sides = clayetteSides(c);
+    const side = sides.includes(opts.side) ? opts.side : (sides.includes(planSide[storage.id]) ? planSide[storage.id] : 'a');
+    let html = '';
+    if (sides.length > 1) {
+      const n = (sd) => Object.entries(occ).filter(([k]) => parseClayette(k)?.side === sd).reduce((m, [, l]) => m + l.length, 0);
+      html += `<div class="segmented cl-side${small}" role="group" aria-label="Profondeur">${sides.map((sd) => `<button type="button" data-action="plan-side" data-sid="${esc(storage.id)}" data-v="${sd}" aria-pressed="${sd === side}">${sd === 'a' ? 'Devant' : 'Fond'} <small>· ${n(sd)}</small></button>`).join('')}</div>`;
+    }
+    html += `<div class="clayettes${small}">`;
+    for (let r = 1; r <= c.rows; r++) {
+      html += `<div class="cl-row"><div class="cl-stack">`;
+      for (const l of [...clayetteLayers(c)].reverse()) {
+        html += `<div class="cl-line${l === 'h' ? ' top' : ''}">`;
+        for (let i = 1; i <= layerCount(c, l); i++) html += dot(`c${r}-${side}${l}${i}`);
+        html += '</div>';
+      }
+      html += `</div><span class="g-label">${esc(c.rowLabel || 'Clayette')} ${r}</span></div>`;
+    }
+    if (c.bulk) {
+      const list = occ.vrac || [];
+      const sel = selected.get('vrac') || 0;
+      const shown = [...list.map((b) => b.color || 'rouge'), ...Array(sel).fill(opts.selectedColor || 'rouge')].slice(0, 24);
+      html += `<${tag} class="cl-bulk plan-slot${hits.has('vrac') ? ' hit' : ''}${sel ? ' sel' : ''}" data-slot="vrac" aria-label="${esc(`Bas de la cave, en vrac : ${list.length} sur ${bulkMax(c)}`)}">
+        <span class="cl-bulk-dots">${shown.map((col) => `<span style="background:var(--${col})"></span>`).join('')}</span>
+        <span class="g-label">Vrac · ${list.length + sel}/${bulkMax(c)}</span></${endTag}>`;
+    }
+    return html + '</div>';
+  }
+
   if (storage.type === 'losanges') {
     let html = `<div class="losanges${small}">`;
     const counts = rowCounts(c);
@@ -471,6 +576,10 @@ export function describeStorage(storage) {
   const c = cfg(storage);
   if (storage.type === 'cubes') return `${c.rows * c.cols} cubes · ${c.zoneMax || 3} max par triangle`;
   if (storage.type === 'grille') return `${c.rows} ${c.style === 'portant' ? 'rangs' : 'niveaux'} × ${c.cols} places`;
+  if (storage.type === 'clayettes') {
+    const per = clayetteParts(c).reduce((n, p) => n + p.n, 0);
+    return `${c.rows} clayettes × ${per} places${+c.layers === 2 ? ' · 2 couches' : ''}${+c.depth === 2 ? ' · double profondeur' : ''}${c.bulk ? ` · vrac ${bulkMax(c)}` : ''}`;
+  }
   if (storage.type === 'losanges') { const rc = rowCounts(c); const t = topSlots(c); return `${sum(rc)} alvéoles (${rc.join('-')})${t ? ` + ${t} dessus` : ''}`; }
   return '';
 }

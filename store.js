@@ -136,9 +136,16 @@ class SupabaseStore {
   }
   async renameCave(name) { await this.chk(this.sb.from('caves').update({ name }).eq('id', this.cave.id)); this.cave.name = name; }
   async chk(q) { const { data, error } = await q; if (error) throw new Error(error.message); return data; }
-  async listStorages() { return this.chk(this.sb.from('storages').select('*').eq('cave_id', this.cave.id).order('position')); }
+  // La base n'accepte que cubes / grille / losanges : une cave à clayettes est enregistrée comme
+  // une « grille » marquée kind: 'clayettes' (pas besoin de modifier la base).
+  async listStorages() {
+    const rows = await this.chk(this.sb.from('storages').select('*').eq('cave_id', this.cave.id).order('position'));
+    return (rows || []).map((r) => (r.type === 'grille' && r.config?.kind === 'clayettes' ? { ...r, type: 'clayettes' } : r));
+  }
   async saveStorage(s) {
-    const row = { name: s.name, type: s.type, config: s.config };
+    const row = s.type === 'clayettes'
+      ? { name: s.name, type: 'grille', config: { ...s.config, kind: 'clayettes' } }
+      : { name: s.name, type: s.type, config: s.config };
     if (s.id) return this.chk(this.sb.from('storages').update(row).eq('id', s.id));
     const pos = (await this.listStorages()).length;
     return this.chk(this.sb.from('storages').insert({ ...row, cave_id: this.cave.id, position: pos }));

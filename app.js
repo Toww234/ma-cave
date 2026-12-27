@@ -6,10 +6,11 @@ import { DISH_LABELS, localPairing } from './pairing.js';
 import {
   COLORS, TYPES, TEMPLATES, esc, renderPlan, rowCounts, slotLabel, slotsSummary, slotsDetail, occupancy, FORMATS, bottleUnits, zoneCapacity, unitsOf, fillInfo, fillColor, isMulti, describeStorage, capacity,
   slotsIn, storageIdsOf, inStorage, countIn, encodePlaces, placesOf, normalizePlaces, blockedOf,
+  bulkSlotMax, planSide, clayetteSideView,
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.23.1 (29/11/2026)';
+const VERSION = '1.24.0 (27/12/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -586,6 +587,7 @@ function homeBody() {
   }
   if (S.slotFilter && st) {
     html += `<div class="filter-note"><span>${esc(slotLabel(st, S.slotFilter))}</span><button data-action="clear-slot" aria-label="Retirer le filtre d’emplacement">Tout voir ✕</button></div>`;
+    html += clayetteSideView(st, S.bottles, S.slotFilter);
   }
   const title = S.tab === 'all' ? 'Toutes' : S.tab === 'none' ? 'Non rangées' : st?.name || '';
   const mode = S.display === 'map' ? 'map' : 'list';
@@ -671,7 +673,11 @@ function occSlot(key) {
   const o = S.occ, st = storageById(o.sid);
   if (!st) return;
   const occ = occupancy(st, S.bottles)[key] || [];
-  if (isMulti(st)) {
+  const bulk = bulkSlotMax(st, key);
+  if (bulk) {
+    if (occ.length + o.slots.filter((k) => k === key).length + 1 > bulk) { toast(`Le vrac est plein (${bulk} bouteilles max)`); return; }
+    o.slots.push(key);
+  } else if (isMulti(st)) {
     const mine = o.slots.filter((k) => k === key).length;
     if (unitsOf(occ) + (mine + 1) * 2 > zoneCapacity(st)) { toast(`Ce triangle est plein (${zoneCapacity(st) / 2} bouteilles normales max)`); return; }
     o.slots.push(key);
@@ -1389,7 +1395,12 @@ async function saveBottle({ again = false } = {}) {
 function formSlot(key) {
   const f = S.form, st = storageById(f.storage_id);
   if (!st) return;
-  if (isMulti(st)) {
+  const bulk = bulkSlotMax(st, key);
+  if (bulk) {
+    const others = (occupancy(st, S.bottles.filter((b) => b.id !== f.id))[key] || []).length;
+    if (others + f.slots.filter((s) => s === key).length + 1 > bulk) { toast(`Le vrac est plein (${bulk} bouteilles max)`); return; }
+    f.slots.push(key);
+  } else if (isMulti(st)) {
     const others = occupancy(st, S.bottles.filter((b) => b.id !== f.id))[key] || [];
     const mine = f.slots.filter((s) => s === key).length;
     const used = unitsOf(others) + (mine + 1) * bottleUnits(f);
@@ -1551,6 +1562,19 @@ function renderStorageEditor(id) {
     <fieldset class="field"><legend>Apparence</legend><div class="pills">
       <button type="button" class="chip" data-action="sc-style" data-v="cave" aria-pressed="${c.style !== 'portant'}">Cave sombre</button>
       <button type="button" class="chip" data-action="sc-style" data-v="portant" aria-pressed="${c.style === 'portant'}">Portant / étagère</button></div></fieldset>`;
+  if (f.type === 'clayettes') {
+    const per = (+c.cols || 1) + (+c.layers === 2 && c.cols > 1 ? c.cols - 1 : 0);
+    const perShelf = per * (+c.depth === 2 ? 2 : 1);
+    const tg = (k, title, sub) => `<button type="button" class="toggle-row" data-action="sc-flag" data-v="${k}" aria-pressed="${k === 'layers' ? +c.layers === 2 : k === 'depth' ? +c.depth === 2 : !!c[k]}"><span><b>${title}</b><small>${sub}</small></span><span class="switch" aria-hidden="true"></span></button>`;
+    dims = `<div class="grid-2">${num('rows', 'Clayettes', 1, 20)}${num('cols', 'Bouteilles en bas', 1, 12)}</div>
+    ${tg('layers', '2 couches', `Une 2ᵉ couche posée dans les creux de la première (${Math.max(0, c.cols - 1)} bouteilles)`)}
+    ${tg('depth', 'Double profondeur', 'Une rangée devant (culot vers la porte) et une au fond (goulot vers la porte), tête-bêche')}
+    ${tg('bulk', 'Bas de la cave en vrac', 'Sans clayette : on compte juste les bouteilles')}
+    ${c.bulk ? num('bulkMax', 'Bouteilles max en vrac', 1, 200) : ''}
+    <div class="field"><label for="sc-rowLabel">Nom d’une clayette</label><input class="input" id="sc-rowLabel" data-sc="rowLabel" value="${esc(c.rowLabel || 'Clayette')}"></div>
+    <div class="sum-box">Par clayette : ${+c.layers === 2 && c.cols > 1 ? `(${c.cols} en bas + ${c.cols - 1} en haut)` : `${c.cols} bouteilles`}${+c.depth === 2 ? ' × 2 profondeurs' : ''} = <b>${perShelf} bouteilles</b><br>
+      Total : ${c.rows} × ${perShelf}${c.bulk ? ` + ${c.bulkMax || 20} en vrac` : ''} = <b>${c.rows * perShelf + (c.bulk ? (+c.bulkMax || 20) : 0)} bouteilles</b></div>`;
+  }
   if (f.type === 'losanges') dims = `<div class="field"><label for="sc-rowCounts">Alvéoles par rangée, de haut en bas</label>
     <input class="input" id="sc-rowCounts" data-sc="rowCounts" inputmode="numeric" value="${esc(rowCounts(c).join(', '))}" placeholder="ex. 3, 2, 3">
     <span class="muted small">Un nombre par rangée, séparés par des virgules. Ex. « 3, 2, 3 » = 3 en haut, 2 au milieu, 3 en bas.</span></div>
@@ -1573,7 +1597,7 @@ function renderStorageEditor(id) {
 }
 
 function clampConfig(f) {
-  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12], zoneMax: [1, 12] };
+  const lim = { rows: [1, 20], cols: [1, 12], perRow: [1, 12], zoneMax: [1, 12], bulkMax: [1, 200] };
   for (const [k, [a, b]] of Object.entries(lim)) {
     if (k in f.config) f.config[k] = Math.min(b, Math.max(a, parseInt(f.config[k], 10) || a));
   }
@@ -1863,6 +1887,19 @@ const actions = {
   'sc-template': (el) => { const t = TEMPLATES[+el.dataset.v]; S.sform = { name: t.name, type: t.type, config: { ...t.config } }; renderStorageEditor('new'); },
   'sc-type': (el) => { S.sform.type = el.dataset.v; S.sform.config = { ...TYPES[el.dataset.v].defaults }; renderStorageEditor(S.sform.id || 'new'); },
   'sc-top': () => { S.sform.config.topExtra = !S.sform.config.topExtra; renderStorageEditor(S.sform.id || 'new'); },
+  'sc-flag': (el) => {
+    const c = S.sform.config, k = el.dataset.v;
+    if (k === 'layers' || k === 'depth') c[k] = +c[k] === 2 ? 1 : 2; else c[k] = !c[k];
+    renderStorageEditor(S.sform.id || 'new');
+  },
+  'plan-side': (el) => {
+    planSide[el.dataset.sid] = el.dataset.v;
+    const h = location.hash || '#/';
+    if (S.form && (h.startsWith('#/add') || h.startsWith('#/edit'))) return renderForm();
+    if (h.startsWith('#/b/')) return renderBottle(h.slice(4));
+    if (h.startsWith('#/storage')) return renderStorageEditor(S.sform?.id || 'new');
+    document.getElementById('homeBody').innerHTML = homeBody();
+  },
   'sc-style': (el) => { S.sform.config.style = el.dataset.v; renderStorageEditor(S.sform.id || 'new'); },
   'save-storage': async () => {
     const f = S.sform; clampConfig(f);
