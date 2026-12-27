@@ -10,7 +10,7 @@ import {
 } from './storages.js';
 
 // Numéro de version affiché dans Réglages : à changer à chaque publication.
-const VERSION = '1.24.1 (27/12/2026)';
+const VERSION = '1.24.2 (27/12/2026)';
 const APP_FILES = ['./', './index.html', './app.js', './store.js', './storages.js', './lists.js', './pairing.js', './francemap.js', './config.js', './styles.css', './sw.js', './manifest.webmanifest'];
 const YEAR = new Date().getFullYear();
 const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -1571,7 +1571,7 @@ function renderStorageEditor(id) {
     ${tg('depth', 'Double profondeur', 'Une rangée devant (culot vers la porte) et une au fond (goulot vers la porte), tête-bêche')}
     ${tg('bulk', 'Bas de la cave en vrac', 'Sans clayette : on compte juste les bouteilles')}
     ${c.bulk ? `<div class="grid-2">${num('bulkCols', 'Vrac : bouteilles en bas', 1, 14)}${num('bulkRows', 'Vrac : rangées en hauteur', 1, 10)}</div>
-      <span class="muted small" style="margin-top:-6px">Les bouteilles s’empilent en quinconce : ${c.bulkCols || 7}, puis ${Math.max(1, (c.bulkCols || 7) - 1)} dans les creux, puis ${c.bulkCols || 7}…</span>` : ''}
+      <span class="muted small" style="margin-top:-6px">Sans parois, les bouteilles s’empilent en pyramide : ${(() => { const n = Math.max(1, +c.bulkCols || 7), h = Math.min(n, Math.max(1, +c.bulkRows || 5)); return Array.from({ length: h }, (_, r) => n - r).join(', '); })()} (du bas vers le haut). Hauteur maximale : ${Math.max(1, +c.bulkCols || 7)} rangées.</span>` : ''}
     <div class="field"><label for="sc-rowLabel">Nom d’une clayette</label><input class="input" id="sc-rowLabel" data-sc="rowLabel" value="${esc(c.rowLabel || 'Clayette')}"></div>
     <div class="sum-box">Par clayette : ${+c.layers === 2 && c.cols > 1 ? `(${c.cols} en bas + ${c.cols - 1} en haut)` : `${c.cols} bouteilles`}${+c.depth === 2 ? ' × 2 profondeurs' : ''} = <b>${perShelf} bouteilles</b><br>
       Total : ${c.rows} × ${perShelf}${c.bulk ? ` + ${bulkMax(c)} en vrac` : ''} = <b>${c.rows * perShelf + bulkMax(c)} bouteilles</b></div>`;

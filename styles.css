@@ -609,3 +609,11 @@ button.sort-select span { white-space: nowrap; }
 .cl-sideview .cl-b.off path { fill: none; stroke: #6E6E76; stroke-dasharray: 4 3; }
 .cl-sideview .cl-b.back.off path, .cl-sideview .cl-b.back.off rect { fill: none; }
 .cl-sideview .cl-b.here path { stroke: #E0A030; stroke-width: 2.5; stroke-dasharray: none; }
+/* Vue de côté v2 : silhouettes de bouteilles à l'échelle */
+.cl-sideview .cl-b path { fill: var(--c); stroke: rgba(0,0,0,.5); stroke-width: 1.2; stroke-dasharray: none; }
+.cl-sideview .cl-b .cap { fill: rgba(0,0,0,.35); }
+.cl-sideview .cl-b.back path { filter: brightness(.72); }
+.cl-sideview .cl-b.off path { fill: none; stroke: #6E6E76; stroke-dasharray: 4 3; filter: none; }
+.cl-sideview .cl-b.here path { stroke: #E0A030; stroke-width: 2.5; stroke-dasharray: none; }
+.cl-sideview { max-height: 190px; }
+.cl-sideview .cl-t { font-size: 8px; }

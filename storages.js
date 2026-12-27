@@ -67,11 +67,12 @@ const SIDE = { a: 'devant', f: 'fond' }, LAYER = { b: 'bas', h: 'haut' };
 export function clayetteSides(c) { return +c.depth === 2 ? ['a', 'f'] : ['a']; }
 export function clayetteLayers(c) { return +c.layers === 2 && c.cols > 1 ? ['b', 'h'] : ['b']; }
 const layerCount = (c, l) => (l === 'h' ? c.cols - 1 : c.cols);
-/** Vrac du bas : bouteilles empilées en quinconce, rangées de n puis n−1 dans les creux, sur une hauteur donnée. */
+/** Vrac du bas : bouteilles empilées en pyramide (n, n−1, n−2…), sur une hauteur donnée (au plus n rangées). */
 export function bulkRowsOf(c) {
   const n = Math.max(1, Math.min(14, parseInt(c.bulkCols, 10) || 7));
   const h = Math.max(1, Math.min(10, parseInt(c.bulkRows, 10) || 5));
-  return Array.from({ length: h }, (_, r) => (r % 2 && n > 1 ? n - 1 : n)); // du bas vers le haut
+  // Pas de parois : chaque rangée a une bouteille de moins que celle du dessous (pyramide), du bas vers le haut
+  return Array.from({ length: Math.min(h, n) }, (_, r) => n - r);
 }
 export function bulkMax(c) {
   if (!c.bulk) return 0;
@@ -448,28 +449,38 @@ export function clayetteSideView(storage, bottles, key) {
   if (storage.type !== 'clayettes' || !k) return '';
   const occ = occupancy(storage, bottles);
   const parts = clayetteParts(c).map((p) => {
-    let used = 0; for (let i = 1; i <= p.n; i++) used += (occ[`c${k.row}-${p.side}${p.layer}${i}`] || []).length;
-    return { ...p, used };
+    let used = 0, color = null;
+    for (let i = 1; i <= p.n; i++) { const l = occ[`c${k.row}-${p.side}${p.layer}${i}`] || []; used += l.length; if (!color && l[0]) color = l[0].color || 'rouge'; }
+    return { ...p, used, color };
   });
   const two = clayetteLayers(c).length > 1, deep = clayetteSides(c).length > 1;
-  // Couche du haut posée dans les creux de celle du bas : à peine plus haute qu'un diamètre
-  const y = (l) => (l === 'h' && two ? 66 : 88);
-  // Bouteille de profil (corps 78 + épaule/goulot 34). dir +1 : culot à gauche, goulot vers la droite.
-  const bottle = (x, yy, dir, on, here, back) => {
-    const cls = `cl-b${on ? '' : ' off'}${here ? ' here' : ''}${back ? ' back' : ''}`;
-    const body = dir > 0
-      ? `<rect x="${x}" y="${yy - 11}" width="80" height="22" rx="9"/><path d="M${x + 78} ${yy - 11}q12 0 16 6h16v10h-16q-4 6-16 6z"/>`
-      : `<rect x="${x + 30}" y="${yy - 11}" width="80" height="22" rx="9"/><path d="M${x + 32} ${yy - 11}q-12 0-16 6h-16v10h16q4 6 16 6z"/>`;
-    return `<g class="${cls}">${body}</g>`;
+  // Échelle : bouteille de 75 cl ≈ 30 cm de long pour 7,5 cm de diamètre
+  const D = 26, L = 112, BODY = 64, SH = 16;           // diamètre, longueur, corps, épaule (le reste = goulot)
+  const yBas = 104 - D / 2;
+  // La couche du haut se pose dans les creux : décalée de 0,87 diamètre seulement
+  const y = (l) => (l === 'h' && two ? yBas - D * 0.87 : yBas);
+  // Silhouette de profil. dir +1 : culot à gauche, goulot vers la droite ; -1 : l'inverse.
+  const bottle = (x0, yy, dir, p, here, back) => {
+    const on = p.used > 0;
+    const col = on ? `var(--${p.color})` : 'none';
+    const r = D / 2, nk = 5;                          // demi-hauteur du goulot
+    const X = (t) => (dir > 0 ? x0 + t : x0 + L - t); // t = distance depuis le culot
+    const d = `M${X(0)} ${yy - r + 3}q0 -3 ${dir * 3} -3H${X(BODY)}C${X(BODY + SH * 0.6)} ${yy - r} ${X(BODY + SH * 0.7)} ${yy - nk} ${X(BODY + SH)} ${yy - nk}H${X(L)}v${nk * 2}H${X(BODY + SH)}C${X(BODY + SH * 0.7)} ${yy + nk} ${X(BODY + SH * 0.6)} ${yy + r} ${X(BODY)} ${yy + r}H${X(3)}q${-dir * 3} 0 ${-dir * 3} -3z`;
+    const cap = `<rect x="${Math.min(X(L - 14), X(L))}" y="${yy - nk - 0.5}" width="14" height="${nk * 2 + 1}" rx="2" class="cap"/>`;
+    return `<g class="cl-b${on ? '' : ' off'}${here ? ' here' : ''}${back ? ' back' : ''}" style="--c:${col}"><path d="${d}"/>${on ? cap : ''}</g>`;
   };
-  // Comme sur les photos : les goulots du fond s'avancent entre ceux de devant (les deux rangées se chevauchent)
-  const X0 = 58;
-  let svg = `<svg viewBox="0 0 320 128" class="cl-sideview" aria-hidden="true"><rect x="${X0 - 6}" y="100" width="${deep ? 220 : 124}" height="5" rx="2" class="cl-shelf"/>`;
-  for (const p of [...parts].sort((u, v) => (u.side === 'f' ? -1 : 1) - (v.side === 'f' ? -1 : 1))) { // le fond dessiné derrière
+  // Tête-bêche : les goulots du fond s'avancent jusqu'aux épaules de ceux de devant
+  const OVER = deep ? 46 : 0;
+  const X0 = (320 - (deep ? 2 * L - OVER : L)) / 2;
+  const width = deep ? 2 * L - OVER : L;
+  let svg = `<svg viewBox="${X0 - 16} ${two ? 46 : 70} ${width + 32} ${two ? 86 : 62}" class="cl-sideview" aria-hidden="true"><rect x="${X0 - 6}" y="104" width="${width + 12}" height="5" rx="2" class="cl-shelf"/>`;
+  // Ordre de dessin : le fond derrière, et dans chaque rangée la couche du haut derrière celle du bas
+  const rank = (p) => (p.side === 'f' ? 0 : 2) + (p.layer === 'h' ? 0 : 1);
+  for (const p of [...parts].sort((u, v) => rank(u) - rank(v))) {
     const here = p.side === k.side && p.layer === k.layer;
-    svg += p.side === 'a' ? bottle(X0, y(p.layer), +1, p.used, here) : bottle(X0 + 96, y(p.layer), -1, p.used, here, true);
+    svg += p.side === 'a' ? bottle(X0, y(p.layer), +1, p, here) : bottle(X0 + L - OVER, y(p.layer), -1, p, here, true);
   }
-  svg += `<text x="${X0 - 6}" y="124" class="cl-t">◀ Porte</text><text x="${X0 + (deep ? 214 : 118)}" y="124" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
+  svg += `<text x="${X0 - 6}" y="126" class="cl-t">◀ Porte</text><text x="${X0 + width + 6}" y="126" class="cl-t" text-anchor="end">Fond ▶</text></svg>`;
   const lines = parts.map((p) => `<div class="cl-count${p.side === k.side && p.layer === k.layer ? ' here' : ''}"><span>${esc((partName(c, p.side, p.layer) || 'places').replace(/^./, (x) => x.toUpperCase()))}</span><b>${p.used} / ${p.n}</b></div>`).join('');
   return `<div class="cl-side-card">${svg}<div class="cl-counts">${lines}</div></div>`;
 }
